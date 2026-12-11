@@ -1,0 +1,13 @@
+flask>=3.0.0
+requests>=2.31.0
+pillow>=10.3.0
+safetensors>=0.4.5
+einops>=0.8.0
+transformers>=4.49.0
+tokenizers>=0.21.0
+sentencepiece>=0.2.0
+scipy>=1.13.0
+tqdm>=4.66.0
+psutil>=6.0.0
+comfy-kitchen==0.2.40
+comfy-aimdo==0.6.0

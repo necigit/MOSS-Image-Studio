@@ -1,0 +1,27 @@
+body{display:flex;flex-direction:column;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+header.topbar{flex:none;min-width:0;max-width:100%;height:auto;min-height:64px}
+.res-chips{flex:1;min-width:0;overflow:hidden}
+.res-chips .rc{flex:none;min-width:0}
+#chip-dit{flex:0 1 auto;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.top-actions{min-width:0}
+#workspaceMain,.mediaPage{flex:1;min-height:0;min-width:0;height:auto;overflow-x:hidden}
+.drawPanel,.gen-head,.row,.row>*,.cart-item,.cart-item .cops{min-width:0;max-width:100%}
+.cart-item .ct{flex:1;overflow:hidden}
+.cart-item .cops{flex:none}
+.row input,.row select,.row textarea{max-width:100%;min-width:0}
+.row>label input,.row>label select{width:100%}
+.status,.note,.cart-item,.imageParameters,.layoutCompiled{overflow-wrap:anywhere}
+#mediaStatus:not(:empty){position:relative;top:auto;left:auto;right:auto;flex:none;min-width:0;max-height:24dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;z-index:7}
+#dialog{width:min(600px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow-x:hidden}
+#dialog input:not([type=checkbox]),#dialog textarea,#dialog select{width:100%;min-width:0;max-width:100%}
+#ditPick,#model{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kb-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.kb-tabs .kb-tab{min-width:0;padding:10px 4px;white-space:normal;font-size:13px}
+@media(max-width:680px){
+  header.topbar{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:8px 10px}
+  .res-chips{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:4px;width:100%}
+  .res-chips .rc{overflow:hidden;text-overflow:ellipsis;padding:4px 6px;font-size:11px}
+  #chip-dit{max-width:100%}
+  .top-actions{display:flex;justify-content:flex-end;width:100%;gap:6px}
+  .top-actions button{min-height:40px;padding:6px 12px}
+}

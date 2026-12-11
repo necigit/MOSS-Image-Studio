@@ -1,0 +1,17 @@
+{
+  "prompt": "A ceramic teapot on a wooden table beside a rain-streaked window, painted in soft watercolor with muted greens and warm amber light.",
+  "negative": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+  "width": 1024,
+  "height": 1024,
+  "steps": 50,
+  "cfg": 3.0,
+  "shift": 5.0,
+  "slg": true,
+  "seed": 20261017,
+  "denoise": 1.0,
+  "models": {
+    "dit": "/models/diffusion_models/MOSS/mossImage_base_pruned_int8.safetensors",
+    "te": "/models/text_encoders/MOSS/mossImage_base_txt_int8.safetensors",
+    "vae": "/models/vae/flux2-vae.safetensors"
+  }
+}

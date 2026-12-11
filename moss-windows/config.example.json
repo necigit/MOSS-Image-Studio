@@ -1,0 +1,24 @@
+{
+  "base_url": "https://api.deepseek.com/v1",
+  "model": "deepseek-flash",
+  "api_key": "",
+  "port": 8804,
+  "models": {
+    "dit": "dit",
+    "te": "te",
+    "vae": "vae",
+    "accel_lora": "accel_lora"
+  },
+  "models_default": {
+    "dit": "dit"
+  },
+  "accel": false,
+  "dit_resident": true,
+  "te_cpu_resident": true,
+  "te_gpu_encode": true,
+  "anime_terms": false,
+  "anime_quality": "masterpiece, best quality, very aesthetic, ultra-detailed, high contrast,",
+  "anime_negative": "worst quality, low quality, bad anatomy, bad hands, extra fingers, watermark, jpeg artifacts",
+  "break_prompt": "",
+  "custom_thinking_prompt": ""
+}

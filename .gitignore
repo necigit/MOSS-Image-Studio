@@ -1,0 +1,25 @@
+config.json
+data/
+dist/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+Thumbs.db
+output/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Publish model documentation and the bundled library only.
+**/models/**/*
+!**/models/**/
+!**/models/**/README.md
+**/library/*
+!**/library/README.md
+!**/library/characters_index.json
+!**/library/artists_index.json

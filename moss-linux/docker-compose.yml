@@ -1,0 +1,29 @@
+services:
+  moss:
+    build: .
+    image: moss-studio:latest
+    container_name: moss
+    restart: unless-stopped
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+      MOSS_DATA: /data
+      MOSS_OUTPUT: /output
+      MOSS_HOST: 0.0.0.0
+      MOSS_MODELS: /models
+      MOSS_LIBRARY: /app/library
+      MOSS_CONFIG: /data/config.json
+    ports:
+      - "127.0.0.1:8804:8804"
+    volumes:
+      - ./models:/models:ro
+      - ./library:/app/library:ro
+      - ./data:/data
+      - ${MOSS_OUTPUT_DIR:-./output}:/output
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

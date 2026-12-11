@@ -1,0 +1,110 @@
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+TEMP = tempfile.TemporaryDirectory()
+os.environ['MOSS_DATA'] = TEMP.name
+os.environ['MOSS_OUTPUT'] = TEMP.name
+spec = importlib.util.spec_from_file_location('knowledge_server', ROOT / 'server.py')
+server = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(server)
+knowledge = server.knowledge
+
+
+class KnowledgeChecks(unittest.TestCase):
+    def setUp(self):
+        self.library = tempfile.TemporaryDirectory()
+        self.root = Path(self.library.name)
+        self.location = patch.object(knowledge, 'ROOT', self.root)
+        self.location.start()
+        characters = [{'slug': f'hero_{number:02}', 'trigger': f'hero {number}', 'name_zh': f'角色{number}',
+                       'copyright': 'test_series', 'tags': ['1girl', 'solo', 'blue hair', 'green eyes'],
+                       'gender': 'female', 'count': number} for number in range(25)]
+        for filename, value in [('characters_index.json', characters),
+                                ('artists_index.json', [{'slug': 'foo_(bar)', 'trigger': 'foo (bar)'}]),
+                                ('artists_index_legacy.json', [{'slug': 'foo_(bar)', 'trigger': 'outdated'}, {'slug': 'legacy'}]),
+                                ('visual_styles_index.json', [{'tag': 'cel_shading', 'name_zh': '赛璐璐'}])]:
+            (self.root / filename).write_text(json.dumps(value), encoding='utf-8')
+        knowledge.index.cache_clear()
+        self.client = server.app.test_client()
+
+    def tearDown(self):
+        knowledge.index.cache_clear()
+        self.location.stop()
+        self.library.cleanup()
+
+    def test_paged_browse_and_search(self):
+        first = self.client.get('/api/kb/browse?kind=character').json
+        self.assertEqual(first['total'], 25)
+        self.assertEqual(first['page_size'], 12)
+        self.assertEqual(len(first['items']), 12)
+        self.assertEqual(len(self.client.get('/api/kb/browse?kind=character&page=3').json['items']), 1)
+        self.assertEqual(self.client.get('/api/kb/browse?kind=character&q=角色24').json['total'], 1)
+        self.assertEqual(self.client.get('/api/kb/browse?kind=character&gender=male').json['total'], 0)
+        self.assertEqual(self.client.get('/api/kb/browse?kind=lora').status_code, 400)
+        self.assertEqual(len(knowledge.index('artist')), 2)
+        self.assertEqual(knowledge.index('artist')['foo_(bar)']['trigger'], 'foo (bar)')
+
+    def test_semantic_priority_not_fake_token_weights(self):
+        state = {'items': [{'kind': 'artist', 'key': 'foo_(bar)', 'weight': 1.8},
+                           {'kind': 'character', 'key': 'hero_24', 'weight': 0.4},
+                           {'kind': 'term', 'key': 'watercolor', 'weight': 0}]}
+        prompt = knowledge.compose('A peaceful portrait.', state)
+        self.assertIn('@foo (bar)', prompt)
+        self.assertIn('Strong visual emphasis', prompt)
+        self.assertIn('Subtle visual presence', prompt)
+        self.assertIn('blue hair', prompt)
+        self.assertNotIn('watercolor', prompt)
+        self.assertNotIn(':1.8)', prompt)
+        self.assertNotIn('1.8::', prompt)
+        self.assertNotIn('1girl', prompt)
+        self.assertEqual(knowledge.compose('Original', dict(state, enabled=False)), 'Original')
+        self.assertIn('NOT token multipliers', knowledge.context(state))
+        self.assertNotIn('from test series', knowledge.compose('Portrait', dict(state, include_work=False)))
+
+    def test_invalid_state_and_thumbnail_traversal(self):
+        for value in ({'items': 'wrong'}, {'items': [{'kind': 'lora', 'key': 'wrong'}]},
+                      {'items': [{'kind': 'term', 'key': 'bad', 'weight': float('nan')}]},
+                      {'items': [{'kind': 'term', 'key': 'bad', 'weight': 3}]}):
+            with self.assertRaises(ValueError):
+                knowledge.validate(value)
+        Image.new('RGB', (32, 32)).save(self.root / 'valid.webp')
+        with self.client.get('/api/kb/thumb?p=valid.webp') as response:
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get('/api/kb/thumb?p=../private.webp').status_code, 400)
+        self.assertEqual(self.client.get('/api/kb/thumb?p=characters_index.json').status_code, 400)
+
+    def test_state_saved_and_used_in_expansion(self):
+        conv = self.client.post('/api/conversations', json={}).json
+        terms = {'items': [{'kind': 'character', 'key': 'hero_24', 'weight': 1.8}]}
+        response = self.client.patch('/api/conversations/' + conv['id'], json={'terms': terms})
+        self.assertEqual(response.status_code, 200)
+        with patch.object(server, 'llm', side_effect=['{"subjects":[]}', '{"caption":"A hero."}', '{"caption":"A hero."}']) as model:
+            response = self.client.post('/api/chat', json={'conversation_id': conv['id'], 'mode': 'expand', 'content': 'portrait'})
+        self.assertEqual(response.status_code, 200)
+        material = str(model.call_args_list[0])
+        self.assertIn('hero 24', material)
+        self.assertIn('blue hair', material)
+        self.assertIn('strong', material)
+
+    def test_generation_composition_and_reload_metadata(self):
+        terms = {'items': [{'kind': 'artist', 'key': 'foo_(bar)', 'weight': 1.6}]}
+        paths = {key: {'exists': True, 'path': 'test'} for key in ('te', 'dit', 'vae')}
+        with patch.object(server, 'resolve', return_value=paths):
+            case = server.parameters({'prompt': 'Portrait', 'terms': terms})
+        self.assertEqual(case['base_prompt'], 'Portrait')
+        self.assertIn('@foo (bar)', case['prompt'])
+        self.assertEqual(case['terms']['items'], terms['items'])
+        response = self.client.post('/api/kb/preview', json={'prompt': 'Portrait', 'terms': terms})
+        self.assertEqual(response.json['prompt'], case['prompt'])
+
+
+if __name__ == '__main__':
+    unittest.main()

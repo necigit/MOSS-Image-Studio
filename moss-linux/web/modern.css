@@ -1,0 +1,887 @@
+/* ============================================================
+   MOSS · PlayStation 4 (Orbis OS · Flow UI) Visual Theme
+   Default: PS4 Flow Deep Cobalt Blue | [data-theme="light"]: PS4 Glacier White
+   Layered after anima.css / layout.css / media.css / studio.css
+   ============================================================ */
+
+:root {
+  --ps-blue: #0070d1;
+  --ps-blue-hi: #2b9cff;
+  --ps-blue-deep: #002b75;
+  --ps-blue-glow: rgba(0, 149, 255, 0.68);
+  --ps-focus-ring: 0 0 0 2px rgba(255, 255, 255, 0.92), 0 0 22px rgba(0, 149, 255, 0.68);
+
+  /* DualShock 微点缀（克制语义色） */
+  --ds-cross: #38bdf8;
+  --ds-triangle: #34d399;
+  --ds-circle: #fb7185;
+  --ds-square: #a78bfa;
+
+  --bg: #00102e;
+  --bg2: #002868;
+  --bg-flow: radial-gradient(1200px 680px at 78% 18%, rgba(0, 112, 209, 0.56) 0%, rgba(0, 67, 156, 0.22) 44%, transparent 74%),
+    radial-gradient(920px 580px at 14% 84%, rgba(43, 156, 255, 0.26) 0%, transparent 68%),
+    linear-gradient(155deg, #00102e 0%, #002868 44%, #00439c 78%, #001d52 100%);
+  --card: rgba(4, 24, 66, 0.64);
+  --card-solid: rgba(6, 28, 74, 0.94);
+  --panel: rgba(5, 26, 70, 0.86);
+  --line: rgba(140, 205, 255, 0.24);
+  --line-hi: rgba(255, 255, 255, 0.78);
+  --text: #f4f9ff;
+  --ink: #f4f9ff;
+  --muted: #94bde6;
+  --cyan: #2b9cff;
+  --accent: #2b9cff;
+  --magenta: #a78bfa;
+  --violet: #38bdf8;
+  --grad: linear-gradient(135deg, #0070d1 0%, #004bb5 100%);
+  --input-bg: rgba(2, 14, 42, 0.72);
+  --btn-bg: rgba(10, 42, 102, 0.68);
+  --btn-bg-hi: rgba(18, 66, 150, 0.86);
+  --shadow: 0 12px 34px rgba(0, 8, 28, 0.52);
+  --tile-inset: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --wave-1: rgba(56, 189, 248, 0.22);
+  --wave-2: rgba(0, 112, 209, 0.34);
+  --font-sans: "Exo 2 Variable", "Noto Sans SC Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Exo 2 Variable", "Noto Sans SC Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+  --font: 13.5px/1.55 var(--font-sans);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ps-blue: #0066cc;
+  --ps-blue-hi: #0080ff;
+  --ps-blue-deep: #003d99;
+  --ps-blue-glow: rgba(0, 102, 204, 0.38);
+  --ps-focus-ring: 0 0 0 2px #0066cc, 0 0 18px rgba(0, 112, 209, 0.32);
+
+  --ds-cross: #0284c7;
+  --ds-triangle: #059669;
+  --ds-circle: #e11d48;
+  --ds-square: #7c3aed;
+
+  --bg: #edf3fa;
+  --bg2: #ffffff;
+  --bg-flow: radial-gradient(1100px 640px at 80% 12%, rgba(56, 152, 255, 0.18) 0%, transparent 62%),
+    radial-gradient(880px 560px at 14% 86%, rgba(0, 112, 209, 0.12) 0%, transparent 64%),
+    linear-gradient(155deg, #f5f8fd 0%, #e5effa 50%, #dce9f7 100%);
+  --card: rgba(255, 255, 255, 0.84);
+  --card-solid: rgba(255, 255, 255, 0.96);
+  --panel: rgba(255, 255, 255, 0.94);
+  --line: rgba(0, 74, 153, 0.18);
+  --line-hi: rgba(0, 102, 204, 0.72);
+  --text: #0a2240;
+  --ink: #0a2240;
+  --muted: #4b6e94;
+  --cyan: #0066cc;
+  --accent: #0066cc;
+  --magenta: #6d28d9;
+  --violet: #0284c7;
+  --grad: linear-gradient(135deg, #0070d1 0%, #0052b3 100%);
+  --input-bg: rgba(244, 248, 254, 0.94);
+  --btn-bg: rgba(235, 243, 252, 0.92);
+  --btn-bg-hi: rgba(220, 235, 250, 0.98);
+  --shadow: 0 8px 26px rgba(10, 42, 84, 0.10);
+  --tile-inset: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --wave-1: rgba(0, 112, 209, 0.14);
+  --wave-2: rgba(56, 152, 255, 0.18);
+}
+
+/* ---------- PS4 Orbis Flow 动态丝带与光尘背景 ---------- */
+@keyframes ps4FlowDrift {
+  0% { transform: translate3d(-3%, -2%, 0) rotate(-6deg) scale(1); }
+  50% { transform: translate3d(3%, 2%, 0) rotate(-2deg) scale(1.06); }
+  100% { transform: translate3d(-3%, -2%, 0) rotate(-6deg) scale(1); }
+}
+
+@keyframes ps4FlowDriftAlt {
+  0% { transform: translate3d(2%, 3%, 0) rotate(5deg) scale(1.04); }
+  50% { transform: translate3d(-3%, -1%, 0) rotate(1deg) scale(0.98); }
+  100% { transform: translate3d(2%, 3%, 0) rotate(5deg) scale(1.04); }
+}
+
+body {
+  background: var(--bg);
+  background-image: var(--bg-flow);
+  background-attachment: fixed;
+  color: var(--text);
+  font: var(--font);
+  position: relative;
+  transition: background-color 0.25s ease, color 0.2s ease;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button, input, textarea, select {
+  font-family: var(--font-sans);
+}
+.gen-head > span:first-child,
+.mediaHeader h2,
+#dialog h3,
+.tabbar .tab span,
+.mode-pill {
+  font-family: var(--font-display);
+  letter-spacing: 0.035em;
+  font-weight: 500;
+}
+.res-chips .rc,
+input[type="number"],
+.cart-item .wv,
+.layoutCompiled,
+.imageParameters,
+#customThoughtText,
+#originalPromptText {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 将原本 .glow 改造为 PS4 Flow 丝带波纹 */
+.glow {
+  position: fixed !important;
+  pointer-events: none !important;
+  z-index: 0 !important;
+  filter: blur(42px);
+  border-radius: 44% 56% 62% 38% / 48% 36% 64% 52%;
+}
+.glow.glow-c {
+  width: 78vw;
+  height: 46vh;
+  top: -10vh;
+  left: -12vw;
+  background: linear-gradient(120deg, transparent 10%, var(--wave-1) 45%, var(--wave-2) 72%, transparent 95%) !important;
+  opacity: 0.92;
+  animation: ps4FlowDrift 22s ease-in-out infinite;
+}
+.glow.glow-m {
+  width: 82vw;
+  height: 48vh;
+  bottom: -14vh;
+  right: -14vw;
+  background: linear-gradient(300deg, transparent 12%, var(--wave-2) 48%, var(--wave-1) 75%, transparent 94%) !important;
+  opacity: 0.85;
+  animation: ps4FlowDriftAlt 28s ease-in-out infinite;
+}
+
+/* 细腻光尘层（不遮挡交互） */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    radial-gradient(2px 2px at 14% 22%, rgba(255, 255, 255, 0.34), transparent),
+    radial-gradient(1.5px 1.5px at 38% 68%, rgba(186, 230, 253, 0.30), transparent),
+    radial-gradient(2.5px 2.5px at 66% 28%, rgba(255, 255, 255, 0.28), transparent),
+    radial-gradient(1.5px 1.5px at 84% 74%, rgba(147, 197, 253, 0.32), transparent),
+    radial-gradient(2px 2px at 52% 48%, rgba(255, 255, 255, 0.22), transparent);
+  opacity: 0.8;
+}
+:root[data-theme="light"] body::before {
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow.glow-c,
+  .glow.glow-m {
+    animation: none !important;
+  }
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(43, 156, 255, 0.45) transparent;
+}
+
+/* ---------- 顶栏：PS4 Function Area 风格 ---------- */
+header.topbar {
+  background: linear-gradient(180deg, rgba(2, 16, 48, 0.86) 0%, rgba(3, 22, 62, 0.72) 100%);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 4px 20px rgba(0, 8, 28, 0.36);
+  position: relative;
+  z-index: 10;
+}
+:root[data-theme="light"] header.topbar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(238, 245, 253, 0.86) 100%);
+  box-shadow: 0 4px 16px rgba(10, 42, 84, 0.08);
+}
+
+.res-chips .rc {
+  background: var(--input-bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  box-shadow: var(--tile-inset);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.res-chips .rc.act:hover {
+  border-color: var(--line-hi);
+  box-shadow: var(--ps-focus-ring);
+}
+.res-chips .rc b {
+  color: var(--ds-cross);
+  font-weight: 650;
+}
+.res-chips .dot {
+  background: var(--ds-triangle);
+}
+.res-chips .dot.busy {
+  background: var(--ds-cross);
+}
+
+/* ---------- 控件：PS4 锐利几何瓷砖 & 亮白焦点边框 ---------- */
+button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 1.3;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--btn-bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  box-shadow: var(--tile-inset);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, transform 0.1s ease;
+}
+.top-actions button {
+  padding: 6px 12px;
+  min-height: 36px;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+.pagination button,
+.kbJump button {
+  padding: 7px 14px;
+  min-height: 38px;
+  line-height: 1.25;
+}
+.mediaActions a {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 1.25;
+  text-decoration: none;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--btn-bg);
+  color: var(--text);
+  box-shadow: var(--tile-inset);
+}
+.mediaActions a:hover {
+  background: var(--btn-bg-hi);
+  border-color: var(--line-hi);
+  box-shadow: var(--ps-focus-ring);
+}
+.thumbnailButton {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+.conversation {
+  display: block;
+  text-align: left;
+  padding: 8px 12px;
+}
+.conversationDelete {
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+.closeImage {
+  padding: 0;
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 16px;
+  line-height: 1;
+}
+button:hover:not(:disabled) {
+  background: var(--btn-bg-hi);
+  border-color: var(--line-hi);
+  box-shadow: var(--ps-focus-ring);
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.primary {
+  background: var(--grad) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(140, 210, 255, 0.55) !important;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 6px 20px var(--ps-blue-glow);
+}
+.primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+  border-color: #ffffff !important;
+  box-shadow: var(--ps-focus-ring);
+}
+
+input, textarea, select {
+  background: var(--input-bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  border-color: var(--line-hi);
+  box-shadow: 0 0 0 2px rgba(43, 156, 255, 0.35);
+}
+
+progress {
+  height: 6px;
+  border-radius: 2px;
+  accent-color: var(--ps-blue-hi);
+  overflow: hidden;
+}
+
+/* ---------- 卡片与细节折叠区 ---------- */
+.drawPanel.gen-card,
+.workCard,
+.imageCard,
+.cart-item,
+.kb-item,
+details {
+  background: var(--card);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: var(--tile-inset), var(--shadow);
+}
+
+.workCard,
+.imageCard,
+.kb-item {
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+}
+.workCard:hover,
+.imageCard:hover,
+.kb-item:hover {
+  border-color: var(--line-hi);
+  box-shadow: var(--ps-focus-ring), var(--shadow);
+}
+.kb-item.selected {
+  border-color: #ffffff !important;
+  background: rgba(0, 112, 209, 0.32) !important;
+  box-shadow: var(--ps-focus-ring);
+}
+:root[data-theme="light"] .kb-item.selected {
+  border-color: var(--ps-blue) !important;
+  background: rgba(0, 102, 204, 0.12) !important;
+}
+
+.thumbnailButton,
+.emptyCover {
+  border-radius: 4px !important;
+  border: 1px solid var(--line) !important;
+  background: var(--input-bg) !important;
+}
+
+details {
+  padding: 10px 12px;
+  margin-top: 10px;
+}
+details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+}
+
+/* ---------- 底部导航栏：PS4 Home Cross-Bar 瓷砖条 ---------- */
+.mainEntries.tabbar {
+  background: linear-gradient(180deg, rgba(3, 20, 56, 0.86) 0%, rgba(1, 11, 34, 0.96) 100%);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-top: 1px solid var(--line);
+  z-index: 12;
+}
+:root[data-theme="light"] .mainEntries.tabbar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(235, 243, 252, 0.98) 100%);
+}
+.mainEntries .tab {
+  border-radius: 4px !important;
+  position: relative;
+  color: var(--muted);
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  flex-direction: column;
+  padding: 4px 2px;
+  line-height: 1.2;
+}
+.mainEntries .tab:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: var(--text);
+  box-shadow: none !important;
+}
+.mainEntries .tab[aria-pressed="true"] {
+  color: #ffffff !important;
+  background: linear-gradient(180deg, rgba(0, 112, 209, 0.42) 0%, rgba(0, 67, 156, 0.22) 100%) !important;
+  border-color: rgba(140, 210, 255, 0.45) !important;
+  box-shadow: inset 0 2px 0 #ffffff, 0 0 18px rgba(0, 149, 255, 0.35) !important;
+}
+:root[data-theme="light"] .mainEntries .tab[aria-pressed="true"] {
+  color: var(--ps-blue) !important;
+  background: linear-gradient(180deg, rgba(0, 102, 204, 0.14) 0%, rgba(0, 102, 204, 0.04) 100%) !important;
+  border-color: rgba(0, 102, 204, 0.32) !important;
+  box-shadow: inset 0 2px 0 var(--ps-blue) !important;
+}
+
+/* ---------- 区域画布标签 & 状态色 ---------- */
+.regionTab.selected {
+  border-color: var(--line-hi) !important;
+  background: rgba(0, 112, 209, 0.35) !important;
+  box-shadow: var(--ps-focus-ring);
+}
+:root[data-theme="light"] .regionTab.selected {
+  background: rgba(0, 102, 204, 0.14) !important;
+}
+
+.layoutBoard {
+  border-radius: 4px;
+  border-color: var(--line) !important;
+}
+
+/* ---------- 弹窗：PS4 系统菜单风格 ---------- */
+dialog {
+  background: var(--card-solid);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  color: var(--text);
+  border: 1px solid var(--line-hi);
+  border-radius: 6px;
+  box-shadow: 0 24px 64px rgba(0, 8, 28, 0.72), 0 0 28px rgba(0, 112, 209, 0.28);
+}
+dialog::backdrop {
+  background: rgba(0, 10, 32, 0.74);
+  backdrop-filter: blur(6px);
+}
+.imageModalHeader {
+  background: var(--card-solid) !important;
+  border-bottom: 1px solid var(--line);
+}
+
+/* ---------- 工作台 & 扩写控制条 ---------- */
+#workspaceMain,
+.mediaPage {
+  position: relative;
+  z-index: 2;
+}
+
+.gen-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gen-head > span:first-child {
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.expand-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mode-pills {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+
+.mode-pill {
+  min-height: 32px !important;
+  padding: 4px 11px !important;
+  font-size: 12px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--muted);
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+.mode-pill:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: none !important;
+}
+.mode-pill.active {
+  background: var(--grad) !important;
+  color: #ffffff !important;
+  border-color: rgba(140, 210, 255, 0.55) !important;
+  font-weight: 600;
+  box-shadow: 0 2px 10px var(--ps-blue-glow) !important;
+}
+.mode-pill[data-mode="custom"].active {
+  background: linear-gradient(135deg, #009688 0%, #0070d1 100%) !important;
+  border-color: rgba(110, 231, 183, 0.72) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 14px rgba(20, 184, 166, 0.45) !important;
+}
+.mode-pill[data-mode="edit"].active {
+  background: linear-gradient(135deg, #6d28d9 0%, #0070d1 100%) !important;
+  border-color: rgba(196, 181, 253, 0.72) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65), 0 0 16px rgba(139, 92, 246, 0.55) !important;
+}
+
+@media (max-width: 520px) {
+  .mode-pills {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .mode-pill {
+    flex: 1 1 46%;
+  }
+}
+
+.expand-toolbar.is-edit-mode #expandInstruction {
+  border-color: var(--ds-square);
+}
+.expand-toolbar.is-edit-mode .expand-run-btn {
+  border-color: var(--ds-square);
+  color: var(--ds-square);
+}
+
+#expandInstruction {
+  flex: 1 1 200px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.expand-run-btn {
+  min-height: 36px !important;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.web-search-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--input-bg);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  user-select: none;
+}
+.web-search-pill input {
+  width: auto !important;
+  margin: 0;
+  accent-color: var(--ds-cross);
+}
+.web-search-pill:has(input:checked) {
+  color: var(--ds-cross);
+  border-color: var(--ds-cross);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+}
+
+.expand-status {
+  padding: 4px 2px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ds-cross);
+}
+.expand-status:empty {
+  display: none;
+}
+.expand-status.is-error {
+  color: var(--ds-circle);
+}
+
+.custom-thought-box {
+  margin-top: 8px;
+}
+.custom-thought-box summary {
+  font-size: 12px;
+  color: var(--muted);
+}
+#customThoughtText {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.prompt-history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.history-pill {
+  min-height: 26px !important;
+  padding: 2px 9px !important;
+  font-size: 11px !important;
+  border-radius: 4px !important;
+  color: var(--muted) !important;
+}
+
+/* 知识库分栏与卡片排版 */
+.kb-tabs {
+  background: transparent !important;
+}
+.kb-tab {
+  border-radius: 4px !important;
+  padding: 8px 12px !important;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.kb-tab.active {
+  background: var(--grad) !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+  box-shadow: var(--ps-focus-ring) !important;
+}
+.kb-filter > button,
+#kbSeriesPick {
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+.kb-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 10px 12px;
+  gap: 10px;
+  white-space: normal;
+  overflow: hidden;
+  min-height: 92px;
+}
+.kb-body {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.kb-item .t {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.kb-item .zh {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ds-cross);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+.kb-item .zh:empty {
+  display: none;
+}
+.kb-item .tags {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  max-height: none;
+}
+.kb-fam-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  padding: 9px 12px;
+  line-height: 1.4;
+  border-radius: 5px;
+}
+.kb-fam-item.active {
+  border-color: var(--line-hi);
+  background: rgba(0, 112, 209, 0.28);
+  box-shadow: var(--ps-focus-ring);
+}
+:root[data-theme="light"] .kb-fam-item.active {
+  background: rgba(0, 102, 204, 0.12);
+}
+
+#mediaStatus:not(:empty) {
+  background: rgba(0, 43, 117, 0.92) !important;
+  border-bottom: 1px solid var(--line-hi);
+  color: #ffffff;
+}
+:root[data-theme="light"] #mediaStatus:not(:empty) {
+  background: rgba(0, 102, 204, 0.92) !important;
+}
+
+/* ---------- 平板 & PC 响应式全宽适配（彻底解除 anima.css 760px 以上 520px 锁宽） ---------- */
+@media (min-width: 760px) {
+  body {
+    align-items: stretch;
+  }
+  header.topbar {
+    width: 100%;
+    max-width: none;
+    padding: 8px 20px;
+  }
+  .mainEntries.tabbar {
+    width: 100%;
+    max-width: none;
+    left: 0;
+    right: 0;
+  }
+  main,
+  #workspaceMain,
+  .mediaPage {
+    width: 100%;
+    max-width: 1240px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .glow.glow-c { left: -12vw; }
+  .glow.glow-m { right: -14vw; }
+}
+
+@media (min-width: 960px) {
+  body {
+    padding-bottom: 0;
+  }
+  /* 桌面端：将底部导航栏升级为位于顶栏正下方的 PS4 Cross-Bar 横向功能条 */
+  .mainEntries.tabbar {
+    position: static;
+    height: 48px;
+    flex: none;
+    padding: 0 24px;
+    border-top: none;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+  }
+  .mainEntries.tabbar .tab {
+    flex: 0 0 auto;
+    min-width: 128px;
+    flex-direction: row;
+    gap: 7px;
+    padding: 6px 16px;
+    min-height: 40px;
+    height: auto;
+    line-height: 1.25;
+    white-space: nowrap;
+    align-self: center;
+    font-size: 14px;
+  }
+  .mainEntries.tabbar .tab span {
+    font-size: 13px;
+    letter-spacing: 0.4px;
+  }
+
+  #workspaceMain,
+  .mediaPage {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    max-width: 1260px;
+    padding: 18px 24px 28px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .drawPanel.gen-card {
+    padding: 18px 22px;
+  }
+  #preview.resultThumbnail {
+    width: auto !important;
+    max-width: min(100%, 560px) !important;
+    max-height: 520px !important;
+    margin: 6px auto 0;
+    display: block;
+  }
+  #resultActions {
+    justify-content: center;
+  }
+
+  .kb-tabs {
+    max-width: 560px;
+  }
+  .kb-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .cart-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .cart-item {
+    margin: 0;
+  }
+  .galleryGrid,
+  .worksGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (min-width: 1360px) {
+  #kbPage,
+  #galleryPage,
+  #worksPage {
+    max-width: 1480px;
+  }
+  .kb-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .galleryGrid,
+  .worksGrid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
