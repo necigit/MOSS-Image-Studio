@@ -9,6 +9,7 @@ services:
       PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
       MOSS_DATA: /data
       MOSS_OUTPUT: /output
+      MOSS_INPUT: /input
       MOSS_HOST: 0.0.0.0
       MOSS_MODELS: /models
       MOSS_LIBRARY: /app/library
@@ -20,6 +21,7 @@ services:
       - ./library:/app/library:ro
       - ./data:/data
       - ${MOSS_OUTPUT_DIR:-./output}:/output
+      - ${MOSS_INPUT_DIR:-./input}:/input
     deploy:
       resources:
         reservations:

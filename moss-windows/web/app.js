@@ -243,10 +243,225 @@ if ($('webSearchToggle')) {
     localStorage.setItem('moss-web-search', $('webSearchToggle').checked ? '1' : '0');
   };
 }
+
+const visionSlots = [null, null];
+let pendingVisionSlot = -1;
+
+function compressVisionImage(file, maxSide = 1024, quality = 0.85) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let {naturalWidth: w, naturalHeight: h} = img;
+        if (!w || !h) throw new Error('无效图片尺寸');
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        const tw = Math.max(1, Math.round(w * scale));
+        const th = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, tw, th);
+        ctx.drawImage(img, 0, 0, tw, th);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('无法解析所选图片'));
+    };
+    img.src = url;
+  });
+}
+
+function renderVisionSlots() {
+  const container = $('visionSlots');
+  if (!container) return;
+  const nodes = container.querySelectorAll('.vision-slot');
+  nodes.forEach((slotEl, idx) => {
+    const item = visionSlots[idx];
+    slotEl.replaceChildren();
+    slotEl.classList.toggle('empty', !item);
+    slotEl.classList.toggle('filled', Boolean(item));
+    if (!item) {
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'vision-add-btn';
+      addBtn.textContent = `+ 参考图 ${idx + 1}`;
+      addBtn.onclick = () => {
+        pendingVisionSlot = idx;
+        if ($('visionFileInput')) $('visionFileInput').click();
+      };
+      slotEl.append(addBtn);
+    } else {
+      const thumb = document.createElement('img');
+      thumb.className = 'vision-thumb';
+      thumb.src = item.dataUrl;
+      thumb.alt = `参考图 ${idx + 1}`;
+      thumb.title = '点击替换该参考图';
+      thumb.onclick = () => {
+        pendingVisionSlot = idx;
+        if ($('visionFileInput')) $('visionFileInput').click();
+      };
+
+      const meta = document.createElement('div');
+      meta.className = 'vision-meta';
+      const top = document.createElement('div');
+      top.className = 'vision-meta-top';
+      const badge = document.createElement('span');
+      badge.className = 'vision-badge';
+      badge.textContent = `图${idx + 1}` + (item.name ? ` · ${item.name.slice(0, 14)}` : '');
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'vision-del';
+      delBtn.textContent = '×';
+      delBtn.title = `移除参考图 ${idx + 1}`;
+      delBtn.onclick = () => {
+        visionSlots[idx] = null;
+        renderVisionSlots();
+      };
+      top.append(badge, delBtn);
+
+      const noteInput = document.createElement('input');
+      noteInput.type = 'text';
+      noteInput.className = 'vision-note';
+      noteInput.maxLength = 100;
+      noteInput.placeholder = '可选备注：参考构图/服装/画风…';
+      noteInput.value = item.note || '';
+      noteInput.oninput = () => {
+        if (visionSlots[idx]) visionSlots[idx].note = noteInput.value;
+      };
+
+      meta.append(top, noteInput);
+      slotEl.append(thumb, meta);
+    }
+  });
+  const filledCount = visionSlots.filter(Boolean).length;
+  if ($('visionClearAll')) $('visionClearAll').hidden = filledCount === 0;
+  if ($('visionCountBadge')) {
+    $('visionCountBadge').textContent = `${filledCount}/2`;
+    $('visionCountBadge').classList.toggle('has-img', filledCount > 0);
+  }
+}
+
+async function setVisionFiles(fileList, targetSlot = -1) {
+  const files = [...(fileList || [])].filter(f => f && (!f.type || f.type.startsWith('image/')));
+  if (!files.length) return;
+  let nextSlot = targetSlot;
+  let lastAssigned = -1;
+  for (const file of files.slice(0, 2)) {
+    let slotIdx = nextSlot;
+    if (slotIdx < 0 || slotIdx > 1) {
+      slotIdx = visionSlots[0] ? (visionSlots[1] ? 1 : 1) : 0;
+    }
+    const dataUrl = await compressVisionImage(file);
+    visionSlots[slotIdx] = {
+      dataUrl,
+      note: visionSlots[slotIdx]?.note || '',
+      name: file.name || '',
+    };
+    lastAssigned = slotIdx + 1;
+    nextSlot = slotIdx === 0 ? 1 : -1;
+  }
+  if (lastAssigned > 0 && $('expandVisionBar')) $('expandVisionBar').open = true;
+  renderVisionSlots();
+  if (lastAssigned > 0 && !busy) {
+    setExpandStatus(`已载入参考图 ${lastAssigned}（仅用于扩写识图，点击扩写生效）`);
+  }
+}
+
+if ($('visionSlots')) {
+  renderVisionSlots();
+  $('visionFileInput')?.addEventListener('change', async e => {
+    const picked = e.target.files;
+    const slot = pendingVisionSlot;
+    pendingVisionSlot = -1;
+    try {
+      await setVisionFiles(picked, picked && picked.length > 1 ? 0 : slot);
+    } catch (error) {
+      setExpandStatus(error.message || String(error), true);
+    } finally {
+      e.target.value = '';
+    }
+  });
+  $('visionClearAll')?.addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    visionSlots[0] = null;
+    visionSlots[1] = null;
+    renderVisionSlots();
+    setExpandStatus('');
+  });
+  $('expandVisionBar')?.addEventListener('dragover', e => {
+    e.preventDefault();
+    $('expandVisionBar').classList.add('dragover');
+  });
+  $('expandVisionBar')?.addEventListener('dragleave', e => {
+    if (!$('expandVisionBar').contains(e.relatedTarget)) {
+      $('expandVisionBar').classList.remove('dragover');
+    }
+  });
+  $('expandVisionBar')?.addEventListener('drop', async e => {
+    if (e.target.closest('.vision-slot')) return;
+    e.preventDefault();
+    $('expandVisionBar').classList.remove('dragover');
+    try {
+      await setVisionFiles(e.dataTransfer?.files, -1);
+    } catch (error) {
+      setExpandStatus(error.message || String(error), true);
+    }
+  });
+  $('visionSlots').querySelectorAll('.vision-slot').forEach((slotEl, idx) => {
+    slotEl.addEventListener('dragover', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      slotEl.classList.add('dragover');
+    });
+    slotEl.addEventListener('dragleave', () => slotEl.classList.remove('dragover'));
+    slotEl.addEventListener('drop', async e => {
+      e.preventDefault();
+      e.stopPropagation();
+      slotEl.classList.remove('dragover');
+      $('expandVisionBar')?.classList.remove('dragover');
+      try {
+        await setVisionFiles(e.dataTransfer?.files, idx);
+      } catch (error) {
+        setExpandStatus(error.message || String(error), true);
+      }
+    });
+  });
+  const handleVisionPaste = async e => {
+    const items = [...(e.clipboardData?.items || [])];
+    const imgFiles = items
+      .filter(it => it.kind === 'file' && it.type.startsWith('image/'))
+      .map(it => it.getAsFile())
+      .filter(Boolean);
+    if (!imgFiles.length) return;
+    e.preventDefault();
+    try {
+      await setVisionFiles(imgFiles, -1);
+    } catch (error) {
+      setExpandStatus(error.message || String(error), true);
+    }
+  };
+  $('prompt')?.addEventListener('paste', handleVisionPaste);
+  $('expandInstruction')?.addEventListener('paste', handleVisionPaste);
+  $('expandVisionBar')?.addEventListener('paste', handleVisionPaste);
+}
+
 async function runExpand() {
   if (busy) return;
   const draft = $('prompt').value.trim();
   const instruction = $('expandInstruction')?.value.trim() || '';
+  const refImages = visionSlots
+    .filter(Boolean)
+    .map(item => ({data_url: item.dataUrl, note: (item.note || '').trim()}));
   if (expandMode === 'edit') {
     if (!draft) {
       setExpandStatus('请先在上方提示词框输入或保留待微调的内容', true);
@@ -258,8 +473,8 @@ async function runExpand() {
       $('expandInstruction')?.focus();
       return;
     }
-  } else if (!draft && !instruction) {
-    setExpandStatus('请先输入画面描述或补充要求', true);
+  } else if (!draft && !instruction && !refImages.length) {
+    setExpandStatus('请先输入画面描述、补充要求或上传参考图', true);
     return;
   }
   busy = true;
@@ -268,7 +483,7 @@ async function runExpand() {
   if ($('runExpand')) $('runExpand').disabled = true;
   if ($('stopExpand')) $('stopExpand').hidden = false;
   const modeLabel = expandMode === 'edit' ? '指令微调' : '自定义方向推演';
-  setExpandStatus(`${modeLabel}中…`);
+  setExpandStatus(refImages.length ? `👁 正在识图（${refImages.length} 张）并${modeLabel}…` : `${modeLabel}中…`);
   if ($('customThoughtBox')) {
     $('customThoughtBox').hidden = true;
     $('customThoughtBox').open = false;
@@ -280,8 +495,14 @@ async function runExpand() {
     const current = cid;
     if (original.trim()) pushPromptHistory(original);
     let webSourcesCount = 0;
+    let visionUsedCount = 0;
+    let visionFallback = false;
     const webSearch = Boolean($('webSearchToggle') && $('webSearchToggle').checked);
-    setExpandStatus(webSearch ? '🌐 联网检索并准备扩写…' : '');
+    setExpandStatus(
+      refImages.length
+        ? `👁 正在识图（${refImages.length} 张）并准备${webSearch ? '联网' : ''}扩写…`
+        : (webSearch ? '🌐 联网检索并准备扩写…' : `${modeLabel}中…`),
+    );
     const resp = await fetch('/api/expand_stream', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -292,6 +513,7 @@ async function runExpand() {
         draft,
         instruction,
         web_search: webSearch,
+        ref_images: refImages,
         terms: window.mossStudio ? window.mossStudio.snapshot() : {},
       }),
     });
@@ -310,7 +532,10 @@ async function runExpand() {
       let payload = null;
       try { payload = JSON.parse(line.slice(5).trim()); } catch { return; }
       if (payload.error) throw new Error(payload.error);
-      if (payload.stage === 'searching') {
+      if (payload.stage === 'fallback') {
+        visionFallback = true;
+        setExpandStatus('⚠️ ' + (payload.message || '识图已降级纯文本扩写'));
+      } else if (payload.stage === 'searching') {
         const qTxt = payload.queries && payload.queries.length ? `: ${payload.queries.join(' / ')}` : '';
         setExpandStatus(`🌐 联网检索中${qTxt}…`);
       } else if (payload.stage === 'thinking') {
@@ -325,6 +550,8 @@ async function runExpand() {
       }
       if (payload.done) {
         if (Array.isArray(payload.web_sources)) webSourcesCount = payload.web_sources.length;
+        if (payload.vision_used) visionUsedCount = payload.vision_count || refImages.length;
+        if (payload.vision_fallback) visionFallback = true;
         if (payload.prompt) {
           gotOutput = true;
           if (cid === current) $('prompt').value = payload.prompt;
@@ -355,15 +582,17 @@ async function runExpand() {
       if (original.trim()) window.mossStudio?.captureOriginalOnce(original);
       await savePrompt();
     }
+    const visNote = visionUsedCount > 0 ? `（已识图 ${visionUsedCount} 张）` : (visionFallback ? '（⚠️ 识图已降级纯文本）' : '');
     const srcNote = webSourcesCount > 0 ? `（参考 ${webSourcesCount} 条联网结果）` : '';
+    const extraNote = visNote + srcNote;
     if (expandMode === 'edit') {
       if ($('expandInstruction')) $('expandInstruction').value = '';
       const shortInst = instruction.length > 40 ? instruction.slice(0, 40) + '…' : instruction;
-      setExpandStatus(`指令微调已完成：${shortInst}${srcNote}`);
+      setExpandStatus(`指令微调已完成：${shortInst}${extraNote}`);
     } else if (expandMode === 'custom') {
-      setExpandStatus(`自定义方向扩写已完成（思考过程已自动剥离）${srcNote}。`);
+      setExpandStatus(`自定义方向扩写已完成（思考过程已自动剥离）${extraNote}。`);
     } else {
-      setExpandStatus('提示词已就绪，可继续微调或直接生图。');
+      setExpandStatus(`提示词已就绪，可继续微调或直接生图${extraNote}。`);
     }
   } catch (error) {
     if (error.name === 'AbortError') {

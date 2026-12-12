@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import shutil
 import io
@@ -30,12 +31,14 @@ from resident import ResidentEncoder, ResidentRenderer
 DATA = Path(os.getenv('MOSS_DATA', ROOT / 'data'))
 MODELS = Path(os.getenv('MOSS_MODELS', ROOT / 'models'))
 OUTPUT = Path(os.getenv('MOSS_OUTPUT', ROOT / 'output')).resolve()
+INPUT = Path(os.getenv('MOSS_INPUT', ROOT / 'input')).resolve()
 SYS = DATA / '_system'
 for folder in ('jobs', 'prefill', 'thumbnails', 'config-backups', 'resident_benchmark'):
     (SYS / folder).mkdir(parents=True, exist_ok=True)
 (DATA / 'works').mkdir(parents=True, exist_ok=True)
 for folder in ('renders', 'keeps'):
     (OUTPUT / folder).mkdir(parents=True, exist_ok=True)
+INPUT.mkdir(parents=True, exist_ok=True)
 CONFIG = Path(os.getenv('MOSS_CONFIG', ROOT / 'config.json'))
 CONFIG_EXAMPLE = ROOT / 'config.example.json'
 _DEFAULT_MODELS_MAP = {'dit': 'dit', 'te': 'te', 'vae': 'vae', 'accel_lora': 'accel_lora'}
@@ -709,7 +712,7 @@ def api_samplers():
 DEFAULT_CUSTOM_THINKING = (
     '1. 关键词拆解：逐项拆解并锁定用户的核心主体、人数、角色特征、服装材质、媒介画风与不可违背的硬约束，不遗漏也不偷换。\n'
     '2. 构图与景别：明确镜头距离、机位视角（平视/仰视/俯视/过肩）、三分法或黄金比例、前景/中景/背景纵深层次与视线引导。\n'
-    '3. 动作与交互：将静态或抽象动作具象为自然重心、躯干与肩颈朝向、手部细节以及与物体或他人的明确接触点。\n'
+    '3. 动作与交互：将静态或抽象动作具象为自然重心、躯干与肩颈朝向、贴合角色原生造型的手部形态（如圆球手直接正向描述圆球形态，禁止写“没有手指/无解剖结构”等否定词）以及与物体或他人的明确接触点。\n'
     '4. 表情与神态：细化视线方向、眉眼张力与嘴角微表情，避免空泛情绪词，全部转化为可绘制的面部视觉细节。\n'
     '5. 光影与色彩：明确主光/轮廓光/环境反射光方向、阴影软硬反差、色温基调、空气透视与材质高光质感。\n'
     '6. 文字内容与排版（仅当用户要求画面出现文字时）：严格保留原文逐字不翻译不改写；明确文字位置、字体风格、颜色、大小层级，并用引号与换行精确标出排版；无文字需求则跳过。'
@@ -729,6 +732,103 @@ _WEB_SEARCH_GUIDANCE = (
     'architecture, products, or visual details needing verification. '
     'Synthesize verified details directly into concrete English visual prose inside your prompt without URLs or bracketed numbers like [1].'
 )
+
+_AFFIRMATIVE_ONLY_RULE = (
+    'AFFIRMATIVE POSITIVE-ONLY DESCRIPTION (STRICT): This prompt is a POSITIVE diffusion prompt—describe ONLY what IS visually present in concrete, affirmative English. '
+    'NEVER include negative or exclusion phrasing about absent anatomy, traits, objects, or backgrounds (strictly forbid phrases such as "no fingers", "without fingers", '
+    '"no human hand anatomy", "no hand structure", "without joints", "no clutter", "no extra limbs", "no logos", "not X", "without X", "lack of X", or "avoid X"). '
+    'Always describe the actual visible shape or clean replacement state directly (e.g., write "smooth round white spherical hands" instead of "hands with no fingers and no anatomy"; '
+    'write "empty open hands" or "clean open sky" instead of listing removed items).'
+)
+
+_VISION_GUIDANCE = (
+    'VISUAL REFERENCE CHANNEL (1–2 IMAGES ATTACHED FOR YOUR EYES ONLY):\n'
+    '- The attached image(s) are provided ONLY for you (the prompt writer) to inspect visually. '
+    'MOSS-Image is a pure text-to-image model and CANNOT see these attached images.\n'
+    '- NEVER write reference placeholders or meta-references such as "<image1>", "<image2>", "in image 1", '
+    '"the reference image", "from the attached photo", or "as shown in the picture" inside the final prompt.\n'
+    '- Instead, faithfully extract the relevant drawable visual details from the image(s) (subject appearance, '
+    'silhouette, facial/body design, outfit, fabrics, pose, camera framing, composition, color palette, lighting, '
+    'and art style/medium—following the user\'s draft, instruction, and per-image note on what to borrow vs ignore) '
+    'and translate them directly into self-contained, affirmative English visual prose.'
+)
+
+
+def _normalize_ref_images(raw_items, max_count: int = 2, max_side: int = 1024) -> list[dict]:
+    """校验并压缩最多 2 张前端参考图，统一去重写入 input 目录并转为 JPEG base64 供扩写识图使用。"""
+    if not isinstance(raw_items, list) or not raw_items:
+        return []
+    from PIL import Image, ImageOps
+    out = []
+    for item in raw_items[:max_count]:
+        if isinstance(item, dict):
+            raw_data = str(item.get('data_url') or item.get('data') or '').strip()
+            note = str(item.get('note') or item.get('label') or '').strip()[:120]
+        elif isinstance(item, str):
+            raw_data = item.strip()
+            note = ''
+        else:
+            continue
+        if not raw_data:
+            continue
+        if raw_data.startswith('data:'):
+            if ';base64,' not in raw_data:
+                raise ValueError('参考图格式无效，仅支持 base64 图片数据')
+            raw_data = raw_data.split(';base64,', 1)[1]
+        try:
+            blob = base64.b64decode(raw_data, validate=False)
+        except Exception as exc:
+            raise ValueError(f'参考图解码失败：{exc}') from exc
+        if len(blob) > 12 * 1024 * 1024:
+            raise ValueError('单张参考图体积超过 12MB 上限')
+        try:
+            with Image.open(io.BytesIO(blob)) as src_im:
+                im = ImageOps.exif_transpose(src_im)
+                if im.mode in ('RGBA', 'LA') or (im.mode == 'P' and 'transparency' in im.info):
+                    rgba = im.convert('RGBA')
+                    bg = Image.new('RGB', rgba.size, (255, 255, 255))
+                    bg.paste(rgba, mask=rgba.split()[-1])
+                    im = bg
+                elif im.mode != 'RGB':
+                    im = im.convert('RGB')
+                w, h = im.size
+                if max(w, h) > max_side:
+                    scale = max_side / float(max(w, h))
+                    im = im.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, format='JPEG', quality=85, optimize=True)
+                jpg_bytes = buf.getvalue()
+                digest = hashlib.sha256(jpg_bytes).hexdigest()[:16]
+                fname = f'ref_{digest}.jpg'
+                dest = INPUT / fname
+                if not dest.exists():
+                    INPUT.mkdir(parents=True, exist_ok=True)
+                    tmp = dest.with_suffix('.tmp')
+                    tmp.write_bytes(jpg_bytes)
+                    tmp.replace(dest)
+                out.append({'b64': base64.b64encode(jpg_bytes).decode('ascii'), 'note': note, 'file': fname})
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError(f'参考图解析失败：{exc}') from exc
+    return out
+
+
+def _strip_message_images(messages: list[dict]) -> list[dict]:
+    """当上游接口不支持多模态识图时，剥离图片块并保留纯文本上下文降级重试。"""
+    stripped = []
+    for msg in messages:
+        role = msg.get('role')
+        content = msg.get('content')
+        if role == 'system' and isinstance(content, str):
+            content = content.replace('\n\n' + _VISION_GUIDANCE, '').replace(_VISION_GUIDANCE, '').strip()
+            stripped.append({**msg, 'content': content})
+        elif isinstance(content, list):
+            text_parts = [str(part.get('text', '')) for part in content if isinstance(part, dict) and part.get('type') == 'text']
+            stripped.append({**msg, 'content': '\n'.join(text_parts).strip()})
+        else:
+            stripped.append(msg)
+    return stripped
 
 
 class _CustomPromptStreamFilter:
@@ -811,7 +911,8 @@ def _extract_custom_prompt(raw: str) -> tuple[str, str]:
     return prompt_text, thought_text
 
 
-def _stream_expand_messages(mode: str, draft: str, instruction: str, refs, break_prompt: str, custom_thinking: str = '', web_search: bool = False):
+def _stream_expand_messages(mode: str, draft: str, instruction: str, refs, break_prompt: str, custom_thinking: str = '', web_search: bool = False, ref_images=None):
+    ref_images = list(ref_images or [])
     if mode == 'edit':
         sys_prompt = (
             'You are a precision image-prompt editor for MOSS-Image.\n'
@@ -820,6 +921,7 @@ def _stream_expand_messages(mode: str, draft: str, instruction: str, refs, break
             '1. Actively locate, modify, replace, or remove every phrase in current_prompt that contradicts edit_instruction—never leave old conflicting attributes alongside the new ones.\n'
             '2. Keep all unaffected subjects, identities, poses, framing, camera angle, lighting, style, visible text, and details intact.\n'
             '3. Always output clean, cohesive English prompt prose ready for MOSS-Image (translate if current_prompt or edit_instruction is in Chinese; preserve explicitly quoted visible text verbatim).\n'
+            '4. Strictly affirmative positive-only language: when edit_instruction asks to remove or replace something, delete the removed element completely and describe the new visible state affirmatively—NEVER write "no X", "without X", "no fingers", or "no anatomy" in the final prompt.\n'
             'Output ONLY the final revised English prompt text with no markdown fences, JSON, labels, or explanations.'
         )
         payload = {'current_prompt': draft, 'edit_instruction': instruction}
@@ -839,19 +941,33 @@ def _stream_expand_messages(mode: str, draft: str, instruction: str, refs, break
             '2. Immediately after `</thought>`, output `<prompt>...</prompt>` containing ONLY one clean, cohesive English MOSS-Image prompt prose block synthesized from your thinking.\n'
             '3. Inside `<prompt>...</prompt>`: never output XML tags, bullet lists, markdown fences, labels (like "Prompt:"), Chinese explanations, or SFW/safety disclaimers. '
             'If visible text in the image is requested, keep the exact requested text verbatim in quotes (with exact line breaks) inside natural English description.\n'
-            '4. Every detail planned inside `<thought>` must serve drawable visual clarity inside `<prompt>`—no unrenderable abstract praise.'
+            '4. Every detail planned inside `<thought>` must serve drawable visual clarity inside `<prompt>`—no unrenderable abstract praise.\n'
+            '5. Inside `<prompt>...</prompt>`, use strictly affirmative visual descriptions of what IS visible—NEVER write negative/exclusion phrasing such as "no fingers", "without fingers", "no human anatomy", "no hand structure", "without X", "not X", or "lack of X" (e.g., describe Doraemon\'s hands directly as "smooth round white spherical hands").'
         )
         payload = {'draft': draft, 'knowledge_references': refs}
         if instruction:
             payload['user_instruction'] = instruction
-    parts = [sys_prompt, prompts.FIDELITY.strip()]
+    parts = [sys_prompt, prompts.FIDELITY.strip(), _AFFIRMATIVE_ONLY_RULE]
+    if ref_images:
+        payload['attached_reference_images'] = [
+            {'slot': f'Image {idx + 1}', 'note': img.get('note') or 'visual reference'}
+            for idx, img in enumerate(ref_images)
+        ]
+        parts.append(_VISION_GUIDANCE)
     if web_search:
         parts.append(_WEB_SEARCH_GUIDANCE)
     if break_prompt:
         parts.append(break_prompt)
+    payload_text = json.dumps(payload, ensure_ascii=False)
+    if ref_images:
+        user_content = [{'type': 'text', 'text': payload_text}]
+        for img in ref_images:
+            user_content.append({'type': 'image_url', 'image_url': {'url': f"data:image/jpeg;base64,{img['b64']}"}})
+    else:
+        user_content = payload_text
     return [
         {'role': 'system', 'content': '\n\n'.join(p for p in parts if p)},
-        {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)},
+        {'role': 'user', 'content': user_content},
     ]
 
 
@@ -864,13 +980,16 @@ def expand_stream():
         mode = 'custom'
     draft = str(body.get('draft', '') or '').strip()
     instruction = str(body.get('instruction', '') or '').strip()
+    ref_images = _normalize_ref_images(body.get('ref_images'))
     if mode == 'edit':
         if not draft:
             raise ValueError('指令微调需要先在上方输入待修改的提示词')
         if not instruction:
             raise ValueError('请先填写微调指令（例如：更换服装、调整光影、修改背景）')
-    elif not draft and not instruction:
-        raise ValueError('请先输入底稿描述或微调指令')
+    elif not draft and not instruction and not ref_images:
+        raise ValueError('请先输入底稿描述、微调指令或上传参考图')
+    if mode == 'custom' and ref_images and not draft and not instruction:
+        draft = '根据附带的参考图生成高还原度的英文画面提示词'
 
     cfg = config()
     base, key = api_credentials(cfg)
@@ -886,7 +1005,16 @@ def expand_stream():
     bp = str(cfg.get('break_prompt', '') or '').strip()
     custom_thinking = str(cfg.get('custom_thinking_prompt', '') or '').strip()
     web_search = bool(body.get('web_search', False))
-    messages = _stream_expand_messages(mode, str(scrub(draft)), str(scrub(instruction)), refs, bp, custom_thinking, web_search=web_search)
+    messages = _stream_expand_messages(
+        mode,
+        str(scrub(draft)),
+        str(scrub(instruction)),
+        refs,
+        bp,
+        custom_thinking,
+        web_search=web_search,
+        ref_images=ref_images,
+    )
 
     req_body = {
         'model': cfg['model'],
@@ -904,6 +1032,15 @@ def expand_stream():
                 {'type': 'deepseek_read_url'},
             ]
 
+    def _post_expand(req_payload):
+        return requests.post(
+            base + '/chat/completions',
+            json=req_payload,
+            headers={'Authorization': 'Bearer ' + key},
+            stream=True,
+            timeout=(15, 180),
+        )
+
     def generate_sse():
         chunks = []
         stream_filter = _CustomPromptStreamFilter() if mode == 'custom' else None
@@ -911,16 +1048,29 @@ def expand_stream():
         finish_reason = None
         seen_queries = []
         seen_sources = {}
+        vision_used = bool(ref_images)
+        vision_fallback = False
         try:
-            with requests.post(
-                base + '/chat/completions',
-                json=req_body,
-                headers={'Authorization': 'Bearer ' + key},
-                stream=True,
-                timeout=(15, 180),
-            ) as resp:
+            resp = _post_expand(req_body)
+            if not resp.ok:
+                status_code = resp.status_code
+                err_detail = (resp.text or '').strip()[:240]
+                resp.close()
+                if vision_used and status_code in (400, 415, 422):
+                    vision_used = False
+                    vision_fallback = True
+                    yield f"data: {json.dumps({'stage': 'fallback', 'message': f'上游接口暂不支持识图（HTTP {status_code}），已自动降级纯文本扩写'}, ensure_ascii=False)}\n\n"
+                    req_body['messages'] = _strip_message_images(messages)
+                    resp = _post_expand(req_body)
+                else:
+                    msg = f'上游接口返回 HTTP {status_code}' + (f'：{err_detail}' if err_detail else '')
+                    yield f"data: {json.dumps({'error': msg}, ensure_ascii=False)}\n\n"
+                    return
+            with resp:
                 if not resp.ok:
-                    yield f"data: {json.dumps({'error': f'上游接口返回 HTTP {resp.status_code}'}, ensure_ascii=False)}\n\n"
+                    err_detail = (resp.text or '').strip()[:240]
+                    msg = f'上游接口返回 HTTP {resp.status_code}' + (f'：{err_detail}' if err_detail else '')
+                    yield f"data: {json.dumps({'error': msg}, ensure_ascii=False)}\n\n"
                     return
                 resp.encoding = 'utf-8'
                 for raw_line in resp.iter_lines(decode_unicode=False):
@@ -1059,7 +1209,15 @@ def expand_stream():
                             write(path, latest)
                     except Exception:
                         pass
-            done_ev = {'done': True, 'prompt': text, 'thought': thought_text}
+            done_ev = {
+                'done': True,
+                'prompt': text,
+                'thought': thought_text,
+                'vision_used': vision_used,
+                'vision_count': len(ref_images) if vision_used else 0,
+                'vision_fallback': vision_fallback,
+                'vision_files': [img['file'] for img in ref_images if img.get('file')],
+            }
             if seen_sources:
                 done_ev['web_sources'] = list(seen_sources.values())[:8]
             yield f"data: {json.dumps(done_ev, ensure_ascii=False)}\n\n"

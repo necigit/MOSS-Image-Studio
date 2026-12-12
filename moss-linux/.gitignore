@@ -29,6 +29,7 @@ library/artists/*.jpg
 library/artists/*.jpeg
 library/artists/*.webp
 output/
+input/
 .env
 .env.*
 !.env.example
