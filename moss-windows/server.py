@@ -344,6 +344,7 @@ def llm(messages, json_output=False):
         body['response_format'] = {'type': 'json_object'}
     response = requests.post(base + '/chat/completions', json=body,
                              headers={'Authorization': 'Bearer ' + key}, timeout=(15, 180))
+    response.encoding = 'utf-8'
     if not response.ok:
         raise ValueError(f'对话接口返回 HTTP {response.status_code}')
     choice = response.json()['choices'][0]
@@ -367,6 +368,7 @@ def api_models():
         raise ValueError('切换 API 地址后须重新填写 key，不向新地址发送已保存的 key')
     base, key = api_credentials({'base_url': base, 'api_key': key or cfg.get('api_key')})
     response = requests.get(base + '/models', headers={'Authorization': 'Bearer ' + key}, timeout=(10, 30))
+    response.encoding = 'utf-8'
     if not response.ok:
         raise ValueError(f'获取模型失败：HTTP {response.status_code}，请检查 API 地址和 key')
     items = sorted({item['id'] for item in response.json()['data'] if allowed_model(item.get('id', ''))})
@@ -920,10 +922,11 @@ def expand_stream():
                 if not resp.ok:
                     yield f"data: {json.dumps({'error': f'上游接口返回 HTTP {resp.status_code}'}, ensure_ascii=False)}\n\n"
                     return
-                for raw_line in resp.iter_lines(decode_unicode=True):
+                resp.encoding = 'utf-8'
+                for raw_line in resp.iter_lines(decode_unicode=False):
                     if not raw_line:
                         continue
-                    line = raw_line.strip()
+                    line = raw_line.decode('utf-8', 'replace').strip()
                     if not line.startswith('data:'):
                         continue
                     data_str = line[5:].strip()
@@ -1063,7 +1066,7 @@ def expand_stream():
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
 
-    return Response(stream_with_context(generate_sse()), mimetype='text/event-stream',
+    return Response(stream_with_context(generate_sse()), mimetype='text/event-stream; charset=utf-8',
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
