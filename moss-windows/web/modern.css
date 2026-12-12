@@ -1073,3 +1073,190 @@ details.vision-bar[open] .vision-caret {
     grid-template-columns: 1fr;
   }
 }
+
+.vision-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.vision-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(0, 112, 209, 0.28);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.vision-switch input[type="checkbox"] {
+  width: 13px !important;
+  height: 13px !important;
+  min-width: 13px !important;
+  min-height: 13px !important;
+  margin: 0;
+  cursor: pointer;
+}
+.vision-lib-btn {
+  min-height: 24px !important;
+  padding: 1px 8px !important;
+  font-size: 11px !important;
+  border-radius: 4px;
+  flex: none;
+  white-space: nowrap;
+}
+details.vision-bar.vision-off .vision-switch {
+  background: transparent;
+  color: var(--muted);
+}
+details.vision-bar.vision-off .vision-count {
+  opacity: 0.55;
+}
+details.vision-bar.vision-off .vision-slots {
+  opacity: 0.52;
+}
+
+.vision-asset-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(820px, calc(100vw - 28px));
+  height: min(680px, calc(100dvh - 32px));
+  max-width: calc(100vw - 28px);
+  max-height: calc(100dvh - 32px);
+  padding: 16px;
+  border: 1px solid var(--line-hi);
+  border-radius: 8px;
+  background: var(--bg2, #07193f);
+  color: var(--text);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.vision-asset-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.vision-asset-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+.vision-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.vision-modal-actions button {
+  min-height: 34px !important;
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+}
+#visionAssetClose {
+  min-width: 34px !important;
+  font-size: 18px !important;
+  line-height: 1;
+}
+.vision-asset-status {
+  min-height: 18px;
+  padding: 0;
+  font-size: 12px;
+  flex: none;
+}
+.vision-asset-status.is-warn {
+  color: #ffb84d;
+  font-weight: 600;
+}
+:root[data-theme="light"] .vision-asset-status.is-warn {
+  color: #c25500;
+}
+.vision-asset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.vision-asset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+}
+.vision-asset-card:hover {
+  border-color: var(--line-hi);
+}
+.vision-asset-thumb-wrap {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--input-bg);
+  cursor: pointer;
+}
+.vision-asset-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.vision-asset-slot-tag {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(0, 112, 209, 0.92);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+}
+.vision-asset-info {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vision-asset-foot {
+  display: flex;
+  gap: 6px;
+}
+.vision-asset-foot button {
+  min-height: 28px !important;
+  padding: 2px 6px !important;
+  font-size: 11px !important;
+  border-radius: 4px;
+}
+.vision-asset-use {
+  flex: 1;
+}
+.vision-asset-del {
+  flex: none;
+  min-width: 44px !important;
+}
+@media (max-width: 680px) {
+  .vision-asset-dialog {
+    width: calc(100vw - 18px);
+    max-width: calc(100vw - 18px);
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 12px;
+  }
+  .vision-asset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}

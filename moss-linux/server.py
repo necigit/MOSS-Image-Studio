@@ -754,63 +754,126 @@ _VISION_GUIDANCE = (
 )
 
 
+_VISION_ASSET_RE = re.compile(r'^[A-Za-z0-9_.-]+\.(?:jpg|jpeg|png|webp)$', re.I)
+
+
+def _safe_input_asset(name: str) -> Path:
+    """校验并返回 input 目录内安全文件路径，阻止路径穿越。"""
+    clean = str(name or '').strip()
+    if not clean or not _VISION_ASSET_RE.fullmatch(clean):
+        raise ValueError('非法参考图文件名')
+    root_dir = INPUT.resolve()
+    target = (root_dir / clean).resolve()
+    try:
+        target.relative_to(root_dir)
+    except ValueError as exc:
+        raise ValueError('非法参考图路径') from exc
+    return target
+
+
+def _persist_ref_image_bytes(blob: bytes, max_side: int = 1024) -> tuple[str, bytes]:
+    """标准化参考图（EXIF 摆正 / 透明底白底压平 / <=1024px JPEG）并按内容去重写入 input 目录。"""
+    if len(blob) > 12 * 1024 * 1024:
+        raise ValueError('单张参考图体积超过 12MB 上限')
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(io.BytesIO(blob)) as src_im:
+            im = ImageOps.exif_transpose(src_im)
+            if im.mode in ('RGBA', 'LA') or (im.mode == 'P' and 'transparency' in im.info):
+                rgba = im.convert('RGBA')
+                bg = Image.new('RGB', rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[-1])
+                im = bg
+            elif im.mode != 'RGB':
+                im = im.convert('RGB')
+            w, h = im.size
+            if max(w, h) > max_side:
+                scale = max_side / float(max(w, h))
+                im = im.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, format='JPEG', quality=85, optimize=True)
+            jpg_bytes = buf.getvalue()
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f'参考图解析失败：{exc}') from exc
+
+    digest = hashlib.sha256(jpg_bytes).hexdigest()[:16]
+    fname = f'ref_{digest}.jpg'
+    dest = INPUT / fname
+    if not dest.exists():
+        INPUT.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_suffix('.tmp')
+        tmp.write_bytes(jpg_bytes)
+        tmp.replace(dest)
+    return fname, jpg_bytes
+
+
+def _list_input_assets() -> list[dict]:
+    """列出 input 目录内的参考资产（按修改时间倒序）。"""
+    if not INPUT.is_dir():
+        return []
+    rows = []
+    for f in INPUT.iterdir():
+        if not f.is_file() or not _VISION_ASSET_RE.fullmatch(f.name):
+            continue
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        rows.append({
+            'name': f.name,
+            'url': '/api/vision/assets/' + quote(f.name),
+            'size': st.st_size,
+            'mtime': st.st_mtime,
+        })
+    rows.sort(key=lambda item: item['mtime'], reverse=True)
+    return rows
+
+
+def _decode_data_url_bytes(raw_data: str) -> bytes:
+    s = str(raw_data or '').strip()
+    if s.startswith('data:'):
+        if ';base64,' not in s:
+            raise ValueError('参考图格式无效，仅支持 base64 图片数据')
+        s = s.split(';base64,', 1)[1]
+    try:
+        return base64.b64decode(s, validate=False)
+    except Exception as exc:
+        raise ValueError(f'参考图解码失败：{exc}') from exc
+
+
 def _normalize_ref_images(raw_items, max_count: int = 2, max_side: int = 1024) -> list[dict]:
-    """校验并压缩最多 2 张前端参考图，统一去重写入 input 目录并转为 JPEG base64 供扩写识图使用。"""
+    """校验并加载最多 2 张参考图（支持 asset_name 引用与 data_url 上传去重落盘）。"""
     if not isinstance(raw_items, list) or not raw_items:
         return []
-    from PIL import Image, ImageOps
     out = []
     for item in raw_items[:max_count]:
         if isinstance(item, dict):
+            asset_name = str(item.get('asset_name') or item.get('file') or '').strip()
             raw_data = str(item.get('data_url') or item.get('data') or '').strip()
             note = str(item.get('note') or item.get('label') or '').strip()[:120]
         elif isinstance(item, str):
+            asset_name = ''
             raw_data = item.strip()
             note = ''
         else:
             continue
-        if not raw_data:
-            continue
-        if raw_data.startswith('data:'):
-            if ';base64,' not in raw_data:
-                raise ValueError('参考图格式无效，仅支持 base64 图片数据')
-            raw_data = raw_data.split(';base64,', 1)[1]
-        try:
-            blob = base64.b64decode(raw_data, validate=False)
-        except Exception as exc:
-            raise ValueError(f'参考图解码失败：{exc}') from exc
-        if len(blob) > 12 * 1024 * 1024:
-            raise ValueError('单张参考图体积超过 12MB 上限')
-        try:
-            with Image.open(io.BytesIO(blob)) as src_im:
-                im = ImageOps.exif_transpose(src_im)
-                if im.mode in ('RGBA', 'LA') or (im.mode == 'P' and 'transparency' in im.info):
-                    rgba = im.convert('RGBA')
-                    bg = Image.new('RGB', rgba.size, (255, 255, 255))
-                    bg.paste(rgba, mask=rgba.split()[-1])
-                    im = bg
-                elif im.mode != 'RGB':
-                    im = im.convert('RGB')
-                w, h = im.size
-                if max(w, h) > max_side:
-                    scale = max_side / float(max(w, h))
-                    im = im.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
-                buf = io.BytesIO()
-                im.save(buf, format='JPEG', quality=85, optimize=True)
-                jpg_bytes = buf.getvalue()
-                digest = hashlib.sha256(jpg_bytes).hexdigest()[:16]
-                fname = f'ref_{digest}.jpg'
-                dest = INPUT / fname
-                if not dest.exists():
-                    INPUT.mkdir(parents=True, exist_ok=True)
-                    tmp = dest.with_suffix('.tmp')
-                    tmp.write_bytes(jpg_bytes)
-                    tmp.replace(dest)
-                out.append({'b64': base64.b64encode(jpg_bytes).decode('ascii'), 'note': note, 'file': fname})
-        except ValueError:
-            raise
-        except Exception as exc:
-            raise ValueError(f'参考图解析失败：{exc}') from exc
+
+        if asset_name:
+            dest = _safe_input_asset(asset_name)
+            if not dest.is_file():
+                raise ValueError(f'参考资产不存在或已删除：{asset_name}')
+            raw_bytes = dest.read_bytes()
+            if dest.suffix.lower() in ('.jpg', '.jpeg') and len(raw_bytes) <= 2 * 1024 * 1024:
+                jpg_bytes = raw_bytes
+            else:
+                _, jpg_bytes = _persist_ref_image_bytes(raw_bytes, max_side=max_side)
+            out.append({'b64': base64.b64encode(jpg_bytes).decode('ascii'), 'note': note, 'file': dest.name})
+        elif raw_data:
+            blob = _decode_data_url_bytes(raw_data)
+            fname, jpg_bytes = _persist_ref_image_bytes(blob, max_side=max_side)
+            out.append({'b64': base64.b64encode(jpg_bytes).decode('ascii'), 'note': note, 'file': fname})
     return out
 
 
@@ -971,6 +1034,57 @@ def _stream_expand_messages(mode: str, draft: str, instruction: str, refs, break
     ]
 
 
+@app.get('/api/vision/assets')
+def vision_assets_list():
+    return jsonify(items=_list_input_assets())
+
+
+@app.post('/api/vision/assets')
+def vision_assets_upload():
+    blobs = []
+    if request.files:
+        for f in (request.files.getlist('file') + request.files.getlist('files'))[:10]:
+            data = f.read()
+            if data:
+                blobs.append(data)
+    else:
+        payload = request.get_json(silent=True) or {}
+        entries = payload.get('images')
+        if isinstance(entries, list):
+            for entry in entries[:10]:
+                raw = entry.get('data_url') or entry.get('data') if isinstance(entry, dict) else entry
+                if str(raw or '').strip():
+                    blobs.append(_decode_data_url_bytes(str(raw)))
+        else:
+            raw = payload.get('data_url') or payload.get('data') or ''
+            if str(raw).strip():
+                blobs.append(_decode_data_url_bytes(str(raw)))
+    if not blobs:
+        raise ValueError('未收到可保存的参考图')
+    saved = []
+    for blob in blobs:
+        fname, _ = _persist_ref_image_bytes(blob)
+        saved.append({'name': fname, 'url': '/api/vision/assets/' + quote(fname)})
+    return jsonify(items=saved, assets=_list_input_assets())
+
+
+@app.get('/api/vision/assets/<name>')
+def vision_asset_file(name):
+    target = _safe_input_asset(name)
+    if not target.is_file():
+        return 'not found', 404
+    return send_file(target, max_age=86400)
+
+
+@app.delete('/api/vision/assets/<name>')
+def vision_asset_delete(name):
+    target = _safe_input_asset(name)
+    if not target.is_file():
+        return jsonify(error='参考图不存在或已删除'), 404
+    target.unlink()
+    return jsonify(ok=True, deleted=name, assets=_list_input_assets())
+
+
 @app.post('/api/expand_stream')
 def expand_stream():
     body = request.get_json() or {}
@@ -980,14 +1094,15 @@ def expand_stream():
         mode = 'custom'
     draft = str(body.get('draft', '') or '').strip()
     instruction = str(body.get('instruction', '') or '').strip()
-    ref_images = _normalize_ref_images(body.get('ref_images'))
+    vision_enabled = bool(body.get('vision_enabled', True))
+    ref_images = _normalize_ref_images(body.get('ref_images')) if vision_enabled else []
     if mode == 'edit':
         if not draft:
             raise ValueError('指令微调需要先在上方输入待修改的提示词')
         if not instruction:
             raise ValueError('请先填写微调指令（例如：更换服装、调整光影、修改背景）')
     elif not draft and not instruction and not ref_images:
-        raise ValueError('请先输入底稿描述、微调指令或上传参考图')
+        raise ValueError('请先输入底稿描述、微调指令或启用并上传参考图')
     if mode == 'custom' and ref_images and not draft and not instruction:
         draft = '根据附带的参考图生成高还原度的英文画面提示词'
 
