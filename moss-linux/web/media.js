@@ -108,7 +108,7 @@
     const item = await api('/api/gallery/' + id);
     if (version !== modalVersion) return;
     selected = item;
-    // 提示词展示位只放本体（prompt_pure：无质量词/LoRA 扳机词/词条包装/附加词）；
+    // 提示词展示位只放本体（prompt_pure：无质量词/LoRA 扳机词/词条包装/附加微调）；
     // 旧 sidecar 无该字段时回落 case.prompt（含包装，属历史数据）
     const pure = item.case.prompt_pure || item.case.prompt;
     const folder = item.locked ? 'keeps' : 'renders';

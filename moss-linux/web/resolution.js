@@ -12,7 +12,8 @@
     })[0];
     element('aspectRatio').value = nearest;
     element('pixelBudget').value = width * height <= 1048576 ? '1048576' : width * height <= 2097152 ? '2097152' : '4194304';
-    element('resolutionHint').textContent = `${width} × ${height} · ${(width * height / 1048576).toFixed(2)}M 像素 · 16 对齐，比例可能有微小取整差异`;
+    element('sizeSummary').textContent = `${width} × ${height}`;
+    element('resolutionHint').textContent = `${width} × ${height} · ${(width * height / 1048576).toFixed(2)}M · 16 对齐`;
   }
   function apply() {
     const [width, height] = presets[element('pixelBudget').value][element('aspectRatio').value];

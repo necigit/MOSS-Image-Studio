@@ -9,6 +9,7 @@ const element = id => document.getElementById(id);
 const first = 'a'.repeat(32), second = 'b'.repeat(32), calls = [];
 const conversations = new Map([[first, {id: first, title: 'First', prompt: '', messages: []}],
                                [second, {id: second, title: 'Second', prompt: 'Other draft', messages: []}]]);
+window.TextDecoder = TextDecoder;
 window.confirm = () => true;
 window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
@@ -27,20 +28,20 @@ window.fetch = async (url, options = {}) => {
   } else if (pathname === '/api/kb/browse') result = {items: [{key: 'hero', kind: 'character', name_zh: '英雄', trigger: 'hero', tags: ['blue hair']}], page: 1, pages: 1, total: 1, available: true};
   else if (pathname === '/api/kb/preview') result = {prompt: 'Compiled semantic references'};
   else if (pathname === '/api/works') result = {items: [], page: 1, pages: 1, total: 0};
-  else if (pathname === '/api/chat') {
+  else if (pathname === '/api/expand_stream') {
     const current = conversations.get(body.conversation_id);
     conversations.set(body.conversation_id, {...current, prompt: 'Expanded portrait', messages: []});
-    result = {prompt: 'Expanded portrait'};
+    return new Response('data: {"done":true,"prompt":"Expanded portrait"}\n\n');
   } else if (pathname === '/api/generate') result = {id: 'c'.repeat(32)};
   else if (pathname.startsWith('/api/jobs/')) result = {status: 'cancelled', stage: 'sampling', seed: 1};
-  return {ok: true, json: async () => result};
+  return {ok: true, text: async () => JSON.stringify(result), json: async () => result};
 };
 for (const script of document.querySelectorAll('script[src]')) window.eval(fs.readFileSync(path.join(root, 'web', path.basename(new URL(script.src).pathname)), 'utf8'));
 const settle = async () => { for (let index = 0; index < 8; index++) await new Promise(resolve => setImmediate(resolve)); };
 const change = (id, type = 'change') => element(id).dispatchEvent(new window.Event(type));
 (async () => {
   await settle();
-  assert.equal(document.body.dataset.mobilePage, 'draw');
+  assert.equal(element('workspaceMain').hidden, false);
   assert.equal(element('worksEntry').textContent.includes('编辑'), true);
   assert.equal(element('conversations').closest('#worksPage') !== null, true);
   assert.equal(element('workspaceMain').querySelector('#conversations'), null);
@@ -61,12 +62,11 @@ const change = (id, type = 'change') => element(id).dispatchEvent(new window.Eve
   const preview = calls.findLast(call => call.url === '/api/kb/preview');
   assert.equal(preview.body.terms.items[0].weight, 1);
   element('drawEntry').click(); await settle();
-  element('prompt').value = 'Original portrait'; element('input').value = 'UNSENT CHAT IDEA';
-  element('expandPrompt').click(); await settle();
-  const expansion = calls.findLast(call => call.url === '/api/chat');
-  assert.equal(expansion.body.mode, 'expand');
-  assert.equal(expansion.body.content.includes('UNSENT'), false);
-  assert.equal(element('input').value, 'UNSENT CHAT IDEA');
+  element('prompt').value = 'Original portrait';
+  element('runExpand').click(); await settle();
+  const expansion = calls.findLast(call => call.url === '/api/expand_stream');
+  assert.equal(expansion.body.mode, 'custom');
+  assert.equal(expansion.body.draft, 'Original portrait');
   assert.equal(element('prompt').value, 'Expanded portrait');
   assert.equal(element('originalPromptText').textContent, 'Original portrait');
   element('restoreOriginal').click(); assert.equal(element('prompt').value, 'Original portrait');

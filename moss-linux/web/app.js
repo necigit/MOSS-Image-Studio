@@ -77,19 +77,17 @@ function applyTheme(theme) {
   localStorage.setItem('moss-theme', theme);
   if ($('btnTheme')) $('btnTheme').textContent = theme === 'light' ? '🌙' : '🌓';
 }
-applyTheme(localStorage.getItem('moss-theme') || 'dark');
+applyTheme(localStorage.getItem('moss-theme') || 'light');
 if ($('btnTheme')) $('btnTheme').onclick = () => applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
 
 const EXPAND_MODE_META = {
   custom: {
-    headBtn: '🧭 自定义方向',
     runBtn: '🧭 定向扩写',
-    placeholder: '可选：本次临时补充方向（默认按「设置 → 自定义思考方向」推演，回车执行）…',
+    placeholder: '补充方向（可选），回车执行',
   },
   edit: {
-    headBtn: '✎ 执行微调',
     runBtn: '✎ 微调',
-    placeholder: '输入微调指令（必填，回车执行），如：把头发改成银色、背景换雨夜…',
+    placeholder: '必填，如「只改成雨夜」',
   },
 };
 
@@ -108,7 +106,6 @@ function syncExpandModeUI(focusInput = false) {
     b.classList.toggle('active', active);
     b.setAttribute('aria-pressed', String(active));
   });
-  if ($('expandPrompt')) $('expandPrompt').textContent = meta.headBtn;
   if ($('runExpand')) $('runExpand').textContent = meta.runBtn;
   if ($('expandInstruction')) $('expandInstruction').placeholder = meta.placeholder;
   document.querySelector('.expand-toolbar')?.classList.toggle('is-edit-mode', expandMode === 'edit');
@@ -354,7 +351,8 @@ function renderVisionSlots() {
       noteInput.type = 'text';
       noteInput.className = 'vision-note';
       noteInput.maxLength = 100;
-      noteInput.placeholder = '可选备注：参考构图/服装/画风…';
+      noteInput.placeholder = '参考内容';
+      noteInput.setAttribute('aria-label', '参考图 ' + (idx + 1) + ' 的用途');
       noteInput.value = item.note || '';
       noteInput.oninput = () => {
         if (visionSlots[idx]) visionSlots[idx].note = noteInput.value;
@@ -683,7 +681,6 @@ async function runExpand() {
   }
   busy = true;
   expandAbort = new AbortController();
-  $('expandPrompt').disabled = true;
   if ($('runExpand')) $('runExpand').disabled = true;
   if ($('stopExpand')) $('stopExpand').hidden = false;
   const modeLabel = expandMode === 'edit' ? '指令微调' : '自定义方向推演';
@@ -693,10 +690,11 @@ async function runExpand() {
     $('customThoughtBox').open = false;
   }
   if ($('customThoughtText')) $('customThoughtText').textContent = '';
+  const current = cid;
   const original = $('prompt').value;
   try {
     await savePrompt();
-    const current = cid;
+    if (current !== cid) return;
     if (original.trim()) pushPromptHistory(original);
     let webSourcesCount = 0;
     let visionUsedCount = 0;
@@ -730,7 +728,7 @@ async function runExpand() {
     }
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
-    let buf = '', acc = '', gotOutput = false;
+    let buf = '', acc = '', gotOutput = false, webUnavailable = false;
     const handleSsePart = part => {
       const line = part.trim();
       if (!line.startsWith('data:')) return;
@@ -744,9 +742,9 @@ async function runExpand() {
         const qTxt = payload.queries && payload.queries.length ? `: ${payload.queries.join(' / ')}` : '';
         setExpandStatus(`🌐 联网检索中${qTxt}…`);
       } else if (payload.stage === 'thinking') {
-        setExpandStatus(`按自定义方向推演中…（已思考 ${payload.thought_chars || 0} 字，不写入提示词）`);
+        setExpandStatus(`整理构图要点…`);
       } else if (payload.stage === 'writing') {
-        setExpandStatus('推演完成，正在输出纯提示词…');
+        setExpandStatus('正在写入提示词…');
       }
       if (payload.chunk) {
         acc += payload.chunk;
@@ -754,6 +752,7 @@ async function runExpand() {
         if (cid === current) $('prompt').value = acc;
       }
       if (payload.done) {
+        webUnavailable = Boolean(payload.web_unavailable);
         if (Array.isArray(payload.web_sources)) webSourcesCount = payload.web_sources.length;
         if (payload.vision_used) visionUsedCount = payload.vision_count || refImages.length;
         if (payload.vision_fallback) visionFallback = true;
@@ -789,13 +788,13 @@ async function runExpand() {
     }
     const visNote = visionUsedCount > 0 ? `（已识图 ${visionUsedCount} 张）` : (visionFallback ? '（⚠️ 识图已降级纯文本）' : '');
     const srcNote = webSourcesCount > 0 ? `（参考 ${webSourcesCount} 条联网结果）` : '';
-    const extraNote = visNote + srcNote;
+    const extraNote = visNote + srcNote + (webUnavailable ? ' · 当前接口未启用联网' : '');
     if (expandMode === 'edit') {
       if ($('expandInstruction')) $('expandInstruction').value = '';
       const shortInst = instruction.length > 40 ? instruction.slice(0, 40) + '…' : instruction;
       setExpandStatus(`指令微调已完成：${shortInst}${extraNote}`);
     } else if (expandMode === 'custom') {
-      setExpandStatus(`自定义方向扩写已完成（思考过程已自动剥离）${extraNote}。`);
+      setExpandStatus(`定向扩写完成${extraNote}。`);
     } else {
       setExpandStatus(`提示词已就绪，可继续微调或直接生图${extraNote}。`);
     }
@@ -804,25 +803,27 @@ async function runExpand() {
       setExpandStatus('已停止扩写，保留当前内容。');
       if (!$('prompt').value.trim()) $('prompt').value = original;
     } else {
-      if (!$('prompt').value.trim()) $('prompt').value = original;
+      if (cid === current) $('prompt').value = original;
       setExpandStatus(error.message || String(error), true);
     }
   } finally {
     busy = false;
     expandAbort = null;
-    $('expandPrompt').disabled = false;
     if ($('runExpand')) $('runExpand').disabled = false;
     if ($('stopExpand')) $('stopExpand').hidden = true;
   }
 }
+$('toPreview').onclick = () => document.querySelector('.output').scrollIntoView({block:'start'});
+$('toPrompt').onclick = () => document.querySelector('.compose').scrollIntoView({block:'start'});
 function showResult(name, folder = 'renders') {
   result = name;
-  $('preview').src = `/api/gallery/${name.replace('.png', '')}/thumbnail`;
+  const imageUrl = '/api/images/' + folder + '/' + encodeURIComponent(name);
+  $('preview').src = imageUrl;
   $('preview').classList.add('resultThumbnail');
   $('preview').onclick = () => window.mossMedia.openImage(name.replace('.png', '')).catch(showError);
   $('preview').hidden = false;
   $('resultActions').hidden = false;
-  $('download').href = `/api/images/${folder}/${name}`;
+  $('download').href = imageUrl;
 }
 const stages = {queued:'排队中',loading_text:'加载文本编码器',encoding:'编码提示词',encoded:'预填充已保存',loading_dit:'加载绘图模型',sampling:'正在采样',decoding:'解码图像',finished:'整理结果',complete:'完成'};
 async function poll() {
@@ -861,7 +862,6 @@ $('generate').onclick = async () => {
   } catch (error) { status('genStatus', error.message); $('generate').disabled = false; }
 };
 $('cancel').onclick = async () => { try { if (active) await post(`/api/jobs/${active}/cancel`, {}); } catch (error) { status('genStatus', error.message); } };
-$('expandPrompt').onclick = () => runExpand();
 if ($('runExpand')) $('runExpand').onclick = () => runExpand();
 $('settings').onclick = async () => {
   try {
@@ -997,9 +997,9 @@ function applyAccel(on, hint) {
   }
   $('steps').min = mossquid ? '25' : '1';
   $('accelHint').textContent = hint || (on
-    ? '已开启 · 服务端强制 4 步（定制 sigmas）/ CFG 1，摸底后记得关'
+    ? '4 步 · CFG 1'
     : mossquid ? 'MOSSquid 质量档 · ER SDE / SGM Uniform · 至少 25 步 / CFG 2.5'
-    : '开启后服务端强制 4 步（eDMD+LADD 定制 sigmas）/ CFG 1，适合快速出图与构图摸底，即点即生效');
+    : '4 步 · CFG 1 · 快速预览');
 }
 $('accelToggle').onchange = async () => {
   const want = $('accelToggle').checked;
@@ -1013,8 +1013,8 @@ $('accelToggle').onchange = async () => {
 function applyAnime(on, hint) {
   $('animeTerms').checked = on;
   $('animeHint').textContent = hint || (on
-    ? '已开启 · 质量词前置 + 负面整串替换（词表在「设置」里改）'
-    : '正面前置质量词 + 负面词整串替换，配二次元底座开启');
+    ? '正面前置，负面替换 · 官方 Base / SFT 不建议加质量词'
+    : '官方 Base / SFT 不建议加质量词');
 }
 $('animeTerms').onchange = async () => {
   const want = $('animeTerms').checked;
