@@ -130,8 +130,9 @@ def validate(value):
         if (kind not in KINDS and kind != 'lora') or not key or len(key) > 200:
             raise ValueError('词条类型或名称不正确')
         weight = float(item.get('weight', 1))
-        if not math.isfinite(weight) or not 0 <= weight <= 2:
-            raise ValueError('MOSS 语义优先级须为 0–2')
+        minimum, maximum = (-4, 4) if kind == 'lora' else (0, 2)
+        if not math.isfinite(weight) or not minimum <= weight <= maximum:
+            raise ValueError('LoRA 强度须在 -4 到 4 之间' if kind == 'lora' else 'MOSS 语义优先级须为 0–2')
         if (kind, key) not in seen:
             items.append({'kind': kind, 'key': key, 'weight': round(weight, 2)})
             seen.add((kind, key))

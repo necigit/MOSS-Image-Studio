@@ -1351,7 +1351,7 @@ def parameters(body, work=None):
     # 权重区 LoRA（kind='lora'，cart 预留项启用）：解析挂载路径 + 同名 .txt 扳机词提到 prompt 最前
     lora_paths, lora_triggers, missing_lora = [], [], []
     for it in terms['items']:
-        if it['kind'] != 'lora' or it['weight'] <= 0:
+        if it['kind'] != 'lora' or it['weight'] == 0:
             continue
         hit = resolve_lora(it['key'], it['weight'])
         if hit:

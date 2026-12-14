@@ -85,6 +85,16 @@ const change = (id, type = 'change') => element(id).dispatchEvent(new window.Eve
   assert.equal(window.mossStudio.snapshot().items.length, 2);
   assert.equal(window.mossStudio.snapshot().items[0].weight, 1);
   assert.equal(new Set([...document.querySelectorAll('[id]')].map(node => node.id)).size, document.querySelectorAll('[id]').length);
+  element('customLora').value = 'signed-test';
+  element('loraStrength').value = '-4';
+  element('addLora').click();
+  const strength = document.querySelector('#cartList input[type=number]');
+  assert.equal(strength.min, '-4');
+  assert.equal(strength.max, '4');
+  assert.equal(strength.value, '-4');
+  strength.value = '4';
+  strength.dispatchEvent(new window.Event('change'));
+  assert.equal(window.mossStudio.snapshot().items.find(x => x.kind === 'lora').weight, 4);
   console.log('Studio DOM checks passed: generation default, edit-only clusters, knowledge cart, priorities, autosave/switch restore, expansion isolation, original restore, ratio and generation payload');
   window.close();
 })().catch(failure => { console.error(failure); window.close(); process.exitCode = 1; });

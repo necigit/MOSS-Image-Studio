@@ -1,5 +1,6 @@
 (() => {
   const element = id => document.getElementById(id);
+  const loraWeight = value => Math.max(-4, Math.min(4, Number(value) || 0));
   let state = {items: [], enabled: true, include_work: true, full_tags: false};
   let kind = 'character', page = 1, kbPages = 1, version = 0, saveTimer = null, saveQueue = Promise.resolve();
   let original = null;
@@ -39,10 +40,10 @@
       const actions = document.createElement('div'); actions.className = 'cops';
       if (item.kind === 'lora') {   // LoRA 预留：强度可输入（weight 即强度，随条目持久化）
         const strength = document.createElement('input');
-        strength.type = 'number'; strength.min = '0'; strength.max = '2'; strength.step = '0.05';
+        strength.type = 'number'; strength.min = '-4'; strength.max = '4'; strength.step = '0.05';
         strength.value = item.weight; strength.setAttribute('aria-label', item.key + ' LoRA 强度');
         strength.onchange = () => {
-          item.weight = Math.max(0, Math.min(2, Number(strength.value) || 0));
+          item.weight = loraWeight(strength.value);
           strength.value = item.weight; changed();
         };
         actions.append(strength);
@@ -272,7 +273,7 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
   };
   element('addLora').onclick = () => {
     const key = element('customLora').value.trim();
-    const weight = Math.max(0, Math.min(2, Number(element('loraStrength').value) || 0));
+    const weight = loraWeight(element('loraStrength').value);
     if (!key || key.length > 200 || state.items.length >= 64) { error('请输入 1–200 字 LoRA 名，最多 64 项'); return; }
     const hit = state.items.find(item => item.kind === 'lora' && item.key === key);
     if (hit) hit.weight = weight;
