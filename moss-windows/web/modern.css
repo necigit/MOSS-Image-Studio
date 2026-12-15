@@ -791,3 +791,14 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
  #expandInstruction,#runExpand{min-height:38px!important}
  .controls .render-settings{margin-top:10px;padding-block:13px}
 }
+
+#loraInfo{width:min(620px,94vw);max-height:85dvh;padding:16px}
+#loraInfo[open]{display:flex;flex-direction:column;gap:8px}
+.local-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#loraFilter{flex:1 1 145px}
+#loraInfo p{margin:0;font-size:13px;color:var(--muted)}
+#loraRows{overflow:auto;min-height:0}
+#loraRows details{border-top:1px solid var(--line);overflow-wrap:anywhere;padding:4px}
+#loraRows summary{cursor:pointer;padding:10px 0}
+#loraRows small{display:block;margin-bottom:6px}
+@media(max-width:460px){#loraFilter{flex-basis:100%}#cartPage .mediaHeader{flex-wrap:wrap}}

@@ -24,6 +24,7 @@ import prompts
 import layout
 import media
 import knowledge
+import lora_info
 
 sys.path.insert(0, str(ROOT / 'runtime'))
 from resident import ResidentEncoder, ResidentRenderer
@@ -152,37 +153,41 @@ def asset(name, folder='renders'):
 def loras_root() -> Path | None:
     """LoRA 根目录：/models/lora（管线内模型库，只读挂载）。"""
     root = MODELS / 'lora'
+    if not root.is_dir():
+        root = MODELS / 'loras' / 'MOSS'
     return root if root.is_dir() else None
 
 
+def reserved_lora():
+    return Path(config().get('models', {}).get('accel_lora') or '').name
+
+
+def lora_index():
+    return read(SYS / 'lora-index.json', {'info': {}, 'removed': []})
+
+
 def resolve_lora(name: str, strength: float):
-    """LoRA 名 → (绝对路径, strength)。精确 stem / 相对路径优先，其次子串匹配。"""
-    p = Path(name)
-    if p.is_file():
-        return (str(p), strength)
-    root = loras_root()
-    if root is not None:
-        cands = [f for f in root.rglob('*.safetensors') if f.is_file()]
-        rel = lambda f: str(f.relative_to(root)).replace('\\', '/')
-        for f in cands:
-            if f.stem == name or rel(f) == name:
-                return (str(f), strength)
-        for f in cands:
-            if name.lower() in rel(f).lower():
-                return (str(f), strength)
-    return None
+    path = lora_info.match(loras_root(), name, lora_index()['removed'], reserved_lora())
+    return (str(path), strength) if path else None
+
+
+def cached_lora_info(path, index):
+    key = path.relative_to(loras_root().resolve()).as_posix()
+    row = index['info'].get(key)
+    return row if row and row['signature'] == lora_info.signature(path) else {}
 
 
 def lora_trigger_text(lora_path: str) -> str:
     """扳机词 = 权重同名 .txt（英文逗号拼接），渲染时提到 prompt 最前。"""
     txt = Path(lora_path).with_suffix('.txt')
-    if txt.is_file():
+    if txt.is_file() and not txt.is_symlink():
         try:
             return ', '.join(x.strip() for x in
                              txt.read_text(encoding='utf-8', errors='replace').splitlines() if x.strip())
         except OSError:
             return ''
-    return ''
+    path = Path(lora_path).resolve()
+    return cached_lora_info(path, lora_index()).get('words', '')
 
 
 def upstream_prompt_scope(terms):
@@ -229,32 +234,74 @@ def local_artist_prompt(prompt, terms):
     return ', '.join(tags) + '\n\n' + prompt if tags else prompt
 
 
-def lora_previews(root):
-    """扫描同目录同名预览图（.png/.jpg/.webp），返回 {相对名: 预览 URL}。"""
-    previews = {}
-    if root is None:
-        return previews
-    for f in root.rglob('*.safetensors'):
-        if not f.is_file():
+def lora_listing(files, index, details=False):
+    previews, info, items = {}, {}, []
+    removed = set(index['removed'])
+    for key, path in files.items():
+        if key in removed:
             continue
-        rel = str(f.relative_to(root)).replace('\\', '/')
-        for ext in ('.png', '.jpg', '.webp'):
-            img = f.with_suffix(ext)
-            if img.is_file():
-                previews[rel] = '/api/lora/preview?p=' + quote(str(img.relative_to(root)).replace(chr(92), '/'))
-                break
-    return previews
+        items.append(key)
+        row = cached_lora_info(path.resolve(), index)
+        if row:
+            txt = path.with_suffix('.txt')
+            info[key] = dict(title=row['title'], base=row['base'],
+                             source='TXT' if txt.is_file() and not txt.is_symlink()
+                             else ('元数据' if row['words'] else '未提供'))
+            if details:
+                info[key]['words'] = lora_trigger_text(str(path))[:1024] if info[key]['source'] == 'TXT' else row['words']
+        previews[key] = lora_thumbnail_url(key, path)
+    return jsonify(items=items, previews=previews, info=info, removed=sorted(removed))
 
 
 @app.get('/api/lora')
 def api_lora_get():
-    """权重区 LoRA 输入框候选（相对名，datalist 自动补全用）+ 预览图映射。"""
-    root = loras_root()
-    items = []
-    if root is not None:
-        items = [str(f.relative_to(root)).replace('\\', '/')
-                 for f in sorted(root.rglob('*.safetensors')) if f.is_file()]
-    return jsonify(items=items, previews=lora_previews(root))
+    return lora_listing(lora_info.files(loras_root(), reserved_lora()), lora_index())
+
+
+@app.post('/api/lora/local')
+def local_lora_update():
+    body = request.get_json() or {}
+    action, key = body.get('action'), body.get('key')
+    files = lora_info.files(loras_root(), reserved_lora())
+    if action == 'scan':
+        # Read metadata outside the generation lock. Never move or rewrite weights.
+        previous = lora_index()
+        found = {k: cached_lora_info(p.resolve(), previous) or lora_info.inspect(p)
+                 for k, p in files.items() if k not in previous['removed']}
+    with LOCK:
+        index = lora_index()
+        if action == 'scan':
+            index['info'].update(found)
+        elif action == 'remove' and key in files and key not in index['removed']:
+            index['removed'].append(key)
+        elif action == 'restore' and key in index['removed']:
+            index['removed'].remove(key)
+        else:
+            raise ValueError('LoRA 状态已变化，请重新打开列表')
+        write(SYS / 'lora-index.json', index)
+    return lora_listing(files, index, details=True)
+
+
+def lora_thumbnail_url(key, path):
+    return '/api/lora/thumbnail?name=' + quote(key) if lora_info.preview(path) else None
+
+
+@app.get('/api/lora/thumbnail')
+def lora_thumbnail():
+    from PIL import Image
+    key = request.args.get('name', '')
+    if Path(key).anchor or not key.endswith('.safetensors'):
+        raise ValueError('无效的 LoRA 路径')
+    match = resolve_lora(key, 1)
+    image = lora_info.preview(Path(match[0])) if match else None
+    if not image:
+        raise ValueError('没有可用的预览图')
+    output = io.BytesIO()
+    with Image.open(image) as source:
+        source.thumbnail((320, 320))
+        source.convert('RGB').save(output, 'JPEG', quality=85)
+    output.seek(0)
+    return send_file(output, mimetype='image/jpeg', max_age=3600)
 
 
 @app.get('/api/lora/preview')
@@ -567,8 +614,17 @@ def preview_terms():
     prompt = str(body.get('prompt', ''))
     with LOCK:
         work = conversation(body['conversation_id'])[1] if body.get('conversation_id') else None
+    labels = knowledge.labels(terms)
+    for label in labels:
+        if label['kind'] == 'lora':
+            match = resolve_lora(label['key'], 1)
+            if match:
+                path = Path(match[0])
+                key = path.relative_to(loras_root().resolve()).as_posix()
+                row = cached_lora_info(path, lora_index())
+                label.update(name=row.get('title') or path.stem, thumb=lora_thumbnail_url(key, path))
     return jsonify(prompt=local_artist_prompt(prompt, terms) if is_final_caption(prompt, work) else knowledge.compose(prompt, terms),
-                   counts=knowledge.counts(terms), labels=knowledge.labels(terms))
+                   counts=knowledge.counts(terms), labels=labels)
 
 
 @app.route('/api/config', methods=['GET', 'POST'])
@@ -1353,6 +1409,8 @@ def parameters(body, work=None):
     for it in terms['items']:
         if it['kind'] != 'lora' or it['weight'] == 0:
             continue
+        if accel and Path(it['key']).name == Path(paths['accel_lora']['path']).name:
+            raise ValueError('加速 LoRA 不能重复挂载')
         hit = resolve_lora(it['key'], it['weight'])
         if hit:
             lora_paths.append(hit)

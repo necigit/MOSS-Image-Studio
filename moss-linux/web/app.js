@@ -158,9 +158,7 @@ async function loadSamplers() {
   await loadSamplers();
   try {
     const l = await api('/api/lora');
-    const dl = $('loraList');
-    dl.replaceChildren();
-    for (const n of l.items) { const o = document.createElement('option'); o.value = n; dl.append(o); }
+    window.mossStudio.setLoras(l);
   } catch (error) { /* LoRA 清单拉不到不阻塞界面 */ }
 })();
 pollSys();

@@ -5,8 +5,14 @@
   let kind = 'character', page = 1, kbPages = 1, version = 0, saveTimer = null, saveQueue = Promise.resolve();
   let original = null;
   let labelMap = {};   // 'kind:key' -> {name, thumb}（preview 接口校准，服务端权威）
-  const itemLabel = item => labelMap[item.kind + ':' + item.key]
-    || {name: item.name || item.key, thumb: item.thumb || ''};
+  let library = {}, inBin = false;
+  function itemLabel(item) {
+    const fallback = labelMap[item.kind + ':' + item.key] || {name: item.name || item.key, thumb: item.thumb || ''};
+    if (item.kind !== 'lora') return fallback;
+    const key = item.key;
+    return {name: library.removed?.includes(key) ? '已移出调度库 · ' + key : library.info?.[key]?.title || fallback.name,
+      thumb: library.previews?.[key] || fallback.thumb};
+  }
   const labels = {character: '角色', artist: '画师', style: '风格', term: '自定义词条', lora: 'LoRA'};
   const thumbnailUrl = (kind, thumb) => kind === 'lora' ? thumb : '/api/kb/thumb?p=' + encodeURIComponent(thumb);
   const snapshot = () => JSON.parse(JSON.stringify(state));
@@ -199,13 +205,13 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
       if (kind === 'lora') {
         const listing = await window.mossApi.api('/api/lora');
         const query = element('kbSearch').value.trim().toLocaleLowerCase();
-        const rows = listing.items.filter(name => !query || name.toLocaleLowerCase().includes(query));
+        const rows = listing.items.filter(name => matchesLora(listing, name, query));
         const pages = Math.max(1, Math.ceil(rows.length / pageSize));
         const selectedPage = Math.min(page, pages);
         data = {available: true, page: selectedPage, pages, total: rows.length,
           items: rows.slice((selectedPage - 1) * pageSize, selectedPage * pageSize).map(name => ({
-            kind: 'lora', key: name, name_zh: name.split('/').pop().replace(/\.safetensors$/i, ''), trigger: '', thumb: listing.previews?.[name] || '',
-            tags: [name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : 'MOSS LoRA']
+            kind: 'lora', key: name, name_zh: listing.info?.[name]?.title || name.split('/').pop().replace(/\.safetensors$/i, ''), trigger: '', thumb: listing.previews?.[name] || '',
+            tags: [listing.info?.[name]?.base, name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : 'MOSS LoRA']
           }))};
       } else data = await window.mossApi.api('/api/kb/browse?' + parameters);
       if (current !== version) return;
@@ -298,7 +304,79 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
     try { await window.mossWorkspace.create(); await window.mossMedia.show('workspace'); }
     catch (failure) { error(failure.message); }
   };
+  function matchesLora(data, key, query) {
+    const row = data.info?.[key];
+    return !query || [key, row?.title, row?.base].join(' ').toLocaleLowerCase().includes(query);
+  }
+  function setLoras(data) {
+    library = data;
+    element('loraList').replaceChildren(...data.items.map(key => new Option(data.info?.[key]?.title || key, key)));
+    refreshLabels();
+  }
+  function renderLocal() {
+    const query = element('loraFilter').value.trim().toLocaleLowerCase();
+    const keys = (inBin ? library.removed : library.items) || [];
+    const rows = element('loraRows');
+    rows.replaceChildren();
+    element('loraBin').textContent = inBin ? '返回列表' : '回收站';
+    element('loraScan').hidden = inBin;
+    const matches = keys.filter(key => matchesLora(library, key, query));
+    element('loraReport').textContent = matches.length + ' 项 · ' + (inBin ? '只从调度库移除，磁盘文件保留' : '未提供触发词时不会自动猜测');
+    for (const key of matches) {
+      const row = library.info?.[key];
+      const details = document.createElement('details');
+      const head = document.createElement('summary');
+      head.textContent = [row?.title || key, row?.base, row && '触发词 ' + row.source].filter(Boolean).join(' · ');
+      const path = document.createElement('small');
+      path.textContent = key;
+      const action = document.createElement('button');
+      const restore = inBin;
+      action.textContent = restore ? '恢复到调度库' : '移到回收站';
+      action.onclick = () => {
+        if (!restore && !window.confirm('从调度库移除「' + key + '」？当前权重区也会移除该项。文件保留，可在回收站恢复。')) return;
+        updateLocal(restore ? 'restore' : 'remove', key);
+      };
+      details.append(head, path);
+      if (row?.words) {
+        const words = document.createElement('p');
+        words.textContent = '触发词 · ' + row.words;
+        details.append(words);
+      }
+      details.append(action);
+      rows.append(details);
+    }
+  }
+  async function updateLocal(action, key) {
+    const report = element('loraReport');
+    report.textContent = '正在更新本地信息…';
+    element('loraRows').replaceChildren();
+    element('loraScan').disabled = element('loraBin').disabled = element('loraInfoOpen').disabled = true;
+    try {
+      const data = await window.mossApi.post('/api/lora/local', {action, key});
+      if (action === 'remove' && state.items.some(x => x.kind === 'lora' && x.key === key)) {
+        state.items = state.items.filter(x => x.kind !== 'lora' || x.key !== key);
+        renderCart(); changed();
+      }
+      setLoras(data);
+      renderLocal();
+    } catch (failure) {
+      report.textContent = failure.message;
+    } finally {
+      element('loraScan').disabled = element('loraBin').disabled = element('loraInfoOpen').disabled = false;
+    }
+  }
+  element('loraInfoOpen').onclick = () => {
+    inBin = false;
+    element('loraFilter').value = '';
+    element('loraInfo').showModal();
+    updateLocal('scan');
+  };
+  element('loraInfoClose').onclick = () => element('loraInfo').close();
+  element('loraScan').onclick = () => updateLocal('scan');
+  element('loraFilter').oninput = renderLocal;
+  element('loraBin').onclick = () => { inBin = !inBin; element('loraFilter').value = ''; renderLocal(); };
   window.mossStudio = {
+    setLoras,
     snapshot, flush, loadKB,
     leaveKB: () => { version++; clearTimeout(searchTimer); element('kbList').replaceChildren(); },
     load: value => { clearTimeout(saveTimer); state = {items: [], enabled: true, include_work: true, full_tags: false, ...value}; original = null; element('originalPromptBox').hidden = true; element('termsPreview').textContent = ''; renderCart(); updateCounts(); },
