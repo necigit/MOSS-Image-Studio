@@ -1,6 +1,6 @@
 # MOSS 创作台 · MOSS-Image Studio
 
-面向 [OpenMOSS/MOSS-Image](https://github.com/OpenMOSS/MOSS-Image) 的**扩写主导**轻量推理与提示词创作工作台。PS4 Orbis Flow UI 视觉风格，桌面端与移动端自适应，内置自托管开源字体。
+面向 [OpenMOSS/MOSS-Image](https://github.com/OpenMOSS/MOSS-Image) 的**扩写主导**轻量推理与提示词创作工作台。复古 Frutiger Aero 视觉风格（Liquid Glass 玻璃质感 × 水色天空），桌面端与移动端自适应，内置自托管开源字体。
 
 > 本仓库仅提供管线源码、前端界面、提示词工程与一份极轻量本地示例知识库（角色 / 画师各最后更新 20 条索引，不含预览图），**不包含任何模型权重、LoRA 文件、示例图片或 API Key**。
 
