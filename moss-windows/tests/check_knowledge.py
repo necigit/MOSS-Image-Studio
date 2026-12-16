@@ -70,7 +70,7 @@ class KnowledgeChecks(unittest.TestCase):
         self.assertNotIn('from test series', knowledge.compose('Portrait', dict(state, include_work=False)))
 
     def test_invalid_state_and_thumbnail_traversal(self):
-        for value in ({'items': 'wrong'}, {'items': [{'kind': 'lora', 'key': 'wrong'}]},
+        for value in ({'items': 'wrong'}, {'items': [{'kind': 'lora', 'key': 'wrong', 'weight': -4.1}]},
                       {'items': [{'kind': 'term', 'key': 'bad', 'weight': float('nan')}]},
                       {'items': [{'kind': 'term', 'key': 'bad', 'weight': 3}]}):
             with self.assertRaises(ValueError):
@@ -86,10 +86,16 @@ class KnowledgeChecks(unittest.TestCase):
         terms = {'items': [{'kind': 'character', 'key': 'hero_24', 'weight': 1.8}]}
         response = self.client.patch('/api/conversations/' + conv['id'], json={'terms': terms})
         self.assertEqual(response.status_code, 200)
-        with patch.object(server, 'llm', side_effect=['{"subjects":[]}', '{"caption":"A hero."}', '{"caption":"A hero."}']) as model:
-            response = self.client.post('/api/chat', json={'conversation_id': conv['id'], 'mode': 'expand', 'content': 'portrait'})
+        with patch.object(server, 'config', return_value={'model': 'deepseek-flash'}), \
+                patch.object(server, 'api_credentials', return_value=('https://example.com', 'test')), \
+                patch.object(server.requests, 'post') as model:
+            model.return_value.ok = True
+            model.return_value.iter_lines.return_value = [
+                b'data: {"choices":[{"delta":{"content":"A hero."},"finish_reason":"stop"}]}',
+                b'data: [DONE]']
+            response = self.client.post('/api/expand_stream', json={'conversation_id': conv['id'], 'draft': 'portrait'}, buffered=True)
         self.assertEqual(response.status_code, 200)
-        material = str(model.call_args_list[0])
+        material = str(model.call_args.kwargs['json']['messages'])
         self.assertIn('hero 24', material)
         self.assertIn('blue hair', material)
         self.assertIn('strong', material)

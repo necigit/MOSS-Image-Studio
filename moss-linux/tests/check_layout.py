@@ -17,7 +17,15 @@ spec.loader.exec_module(server)
 
 
 def example():
-    draft = json.loads((ROOT / 'docs/layout-example.draft.json').read_text(encoding='utf-8'))
+    draft = {
+        'width': 1024, 'height': 1024, 'bbox_format': 'xyxy', 'bbox_coord_space': 'abs',
+        'summary': {'caption': 'Warm side light.', 'canvas': 'single'},
+        'items': [
+            {'label': 'character', 'caption': 'A dancer.', 'bbox': [32, 40, 500, 910]},
+            {'label': 'object', 'caption': 'One tiny brass gear.', 'bbox': [576, 384, 928, 832]},
+            {'label': 'text', 'caption': 'Black lettering.', 'text': 'MOSS TEST', 'bbox': [20, 920, 600, 980]},
+        ],
+    }
     return {'enabled': True, 'selected': 0, 'draft': draft,
             'cards': [{'name': str(index), 'enabled': True, 'locked': False} for index in range(len(draft['items']))]}
 
@@ -25,6 +33,105 @@ def example():
 class LayoutChecks(unittest.TestCase):
     def setUp(self):
         self.client = server.app.test_client()
+        stub = patch.object(server, 'config', return_value={})
+        stub.start()
+        self.addCleanup(stub.stop)
+
+    def test_small_element_and_final_prompt(self):
+        editor = example()
+        editor['scene'] = {'relation': 'The dancer holds the gear.'}
+        card = editor['cards'][1]
+        card.update(role='element', free=True, uid='test-id', note='private note')
+        models = {k: {'path': 'fake', 'exists': True} for k in ('dit', 'te', 'vae')}
+        with patch.object(server, 'resolve', return_value=models), patch.object(server, 'config', return_value={'break_prompt': 'soft shadows'}):
+            case = server.parameters({'layout': editor, 'prompt': ''})
+        compiled = json.loads(case['prompt'])
+        self.assertEqual(len(compiled['items']), 2)
+        for fragment in ('One tiny brass gear.', 'soft shadows', 'The dancer holds the gear.'):
+            self.assertIn(fragment, compiled['summary']['caption'])
+        self.assertNotIn('private note', case['prompt'])
+        self.assertNotIn('test-id', case['prompt'])
+        card['free'] = False
+        editor['draft']['items'][1]['bbox'] = [112, 120, 132, 140]
+        compiled = json.loads(server.compile_board(editor)[1])
+        self.assertEqual(compiled['items'][1]['label'], 'object')
+        self.assertNotIn('brass gear', compiled['summary']['caption'])
+        card['enabled'] = False
+        self.assertNotIn('brass gear', server.compile_board(editor)[1])
+
+    def test_single_reference_and_text_only_edit(self):
+        editor = example()
+        editor['scene'] = {'asset': 'light.jpg'}
+        editor['cards'][0].update(asset='person.jpg', note='Ignore other details')
+        editor['cards'][1].update(asset='gear.jpg', note='Make it silver')
+        payload = {'layout': editor, 'index': 1}
+        with patch.object(server, '_normalize_ref_images', return_value=[{'b64': 'abc'}]) as normalize, \
+                patch.object(server, 'llm', return_value='{"caption":"One silver gear."}') as llm:
+            response = self.client.post('/api/layout/expand', json=payload)
+            self.assertEqual(response.status_code, 200)
+            normalize.assert_called_once_with([{'asset_name': 'gear.jpg'}], max_count=1)
+            content = llm.call_args.args[0][-1]['content']
+            self.assertEqual([c['type'] for c in content], ['text', 'image_url'])
+            self.assertNotIn('Ignore other details', content[0]['text'])
+            response = self.client.post('/api/layout/expand', json=dict(payload, edit=True))
+            self.assertEqual(response.status_code, 200)
+            self.assertIsInstance(llm.call_args.args[0][-1]['content'], str)
+            self.assertEqual(normalize.call_count, 1)
+
+    def test_character_slots_and_capacity(self):
+        items = [{'kind': 'character', 'key': f'actor_{n}'} for n in range(20)]
+        items[1]['slot'] = 1
+        state = server.knowledge.validate({'items': items})
+        self.assertEqual([p['slot'] for p in state['items'][:3]], [2, 1, 3])
+        self.assertEqual(server.knowledge.validate(state), state)
+        with self.assertRaises(ValueError):
+            server.knowledge.validate({'items': items + [{'kind': 'character', 'key': 'extra'}]})
+        with self.assertRaises(ValueError):
+            server.knowledge.validate({'items': items + [{'kind': 'character', 'key': 'extra', 'slot': 1}]})
+        self.assertEqual(len(server.knowledge.validate({'items': items + [{'kind': 'lora', 'key': 'extra', 'weight': -4}]})['items']), 21)
+
+    def test_only_bound_identity_and_relation(self):
+        editor = example()
+        editor['cards'][0]['person'] = 'violet'
+        editor['draft']['items'][0]['caption'] = ''
+        editor['scene'] = {'relation': '@03 holds the gear.', 'links': {'3': 'violet'}}
+        terms = {'items': [{'kind': 'character', 'key': 'violet', 'slot': 3},
+                           {'kind': 'character', 'key': 'unused', 'slot': 1}]}
+        records = {'violet': {'trigger': 'Violet', 'tags': ['red coat']},
+                   'unused': {'trigger': 'Unused', 'tags': ['green coat']}}
+        with patch.object(server.knowledge, 'index', return_value=records):
+            result = json.loads(server.compile_board(editor, terms=terms)[1])
+            self.assertIn('Violet holds the gear', result['summary']['caption'])
+            self.assertIn('red coat', result['items'][0]['caption'])
+            self.assertNotIn('green coat', str(result))
+            self.assertEqual(editor['draft']['items'][0]['caption'], '')
+            with patch.object(server, 'llm', return_value='{"caption":"Violet waves."}') as model:
+                response = self.client.post('/api/layout/expand', json={'layout': editor, 'terms': terms, 'index': 0})
+                self.assertEqual(response.status_code, 200)
+                text = model.call_args.args[0][-1]['content']
+                self.assertIn('red coat', text)
+                self.assertNotIn('green coat', text)
+            editor['cards'][0]['person'] = 'new'
+            terms['items'][0]['key'] = 'new'
+            with self.assertRaisesRegex(ValueError, '@03'):
+                server.compile_board(editor, terms=terms)
+
+    def test_32_regions(self):
+        editor = example()
+        editor['cards'] = [editor['cards'][0].copy() for _ in range(32)]
+        editor['draft']['items'] = [editor['draft']['items'][0].copy() for _ in range(32)]
+        self.assertEqual(len(json.loads(server.compile_board(editor)[1])['items']), 32)
+        editor['cards'].append(editor['cards'][0])
+        editor['draft']['items'].append(editor['draft']['items'][0])
+        with self.assertRaises(ValueError):
+            server.compile_board(editor)
+
+
+    def test_only_free_element(self):
+        editor = example()
+        editor['cards'][1].update(role='element', free=True)
+        editor['cards'][0]['enabled'] = editor['cards'][2]['enabled'] = False
+        self.assertEqual(server.compile_board(editor)[1], 'Warm side light.\nOne tiny brass gear.')
 
     def test_compiler_filters_metadata_and_disabled_regions(self):
         editor = example()

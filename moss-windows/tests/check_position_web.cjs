@@ -11,13 +11,13 @@ window.HTMLElement.prototype.setPointerCapture = () => {};
 for (const name of ['resolution.js', 'layout.js']) window.eval(fs.readFileSync(path.join(root, 'web', name), 'utf8'));
 const event = id => element(id).dispatchEvent(new window.Event('change'));
 try {
-  assert.deepEqual([...element('pixelBudget').options].map(option => option.textContent), ['1M', '2M']);
+  assert.deepEqual([...element('pixelBudget').options].map(option => option.textContent), ['1M', '2M', '4M']);
   element('layoutEnabled').checked = true; event('layoutEnabled');
   assert.equal(element('aspectRatio').disabled, false);
   const board = element('layoutBoard');
   board.getBoundingClientRect = () => ({left: 0, top: 0, width: 320, height: 180});
   element('layoutPlacement').value = 'new'; element('regionSizePreset').value = 'medium';
-  for (const budget of ['1048576', '2097152']) for (const ratio of ['1:1', '16:9', '4:3', '3:4', '9:16']) {
+  for (const budget of ['1048576', '2097152', '4194304']) for (const ratio of ['1:1', '16:9', '4:3', '3:4', '9:16']) {
     element('pixelBudget').value = budget; element('aspectRatio').value = ratio;
     window.mossResolution.apply();
     let state = window.mossLayout.snapshot();
@@ -31,7 +31,7 @@ try {
     assert.ok(Math.abs((box[0] + box[2]) / 2 / state.draft.width - 0.7) < 0.002);
     for (const key of ['x', 'y', 'width', 'height']) assert.ok(Number.isInteger(Number(element('region-' + key + '-value').value)));
   }
-  assert.equal(window.mossLayout.snapshot().cards.length, 10);
+  assert.equal(window.mossLayout.snapshot().cards.length, 15);
   element('regionLock').checked = true; event('regionLock');
   const locked = window.mossLayout.snapshot();
   element('aspectRatio').value = '1:1'; element('pixelBudget').value = '1048576'; window.mossResolution.apply();
@@ -44,5 +44,5 @@ try {
   const afterDrag = JSON.stringify(window.mossLayout.snapshot().draft.items);
   board.onclick({clientX: 0, clientY: 0});
   assert.equal(JSON.stringify(window.mossLayout.snapshot().draft.items), afterDrag);
-  console.log('Position DOM checks passed: ten 1M/2M presets, five aspect ratios, click placement, integer coordinates, resize scaling, locked-region protection, no drag/click jump');
+  console.log('Position DOM checks passed: fifteen 1M/2M/4M presets, five aspect ratios, click placement, integer coordinates, resize scaling, locked-region protection, no drag/click jump');
 } finally { window.close(); }

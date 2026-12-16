@@ -11,8 +11,8 @@ def validate_editor(editor):
     draft = editor.get('draft')
     if not isinstance(draft, dict):
         raise ValueError('缺少 Layout 草稿')
-    if len(draft.get('items', [])) > 16:
-        raise ValueError('测试版最多 16 个区域')
+    if len(draft.get('items', [])) > 32:
+        raise ValueError('最多 32 个区域')
     probe = copy.deepcopy(draft)
     summary = probe.get('summary')
     if not isinstance(summary, dict) or not isinstance(summary.get('caption'), str):

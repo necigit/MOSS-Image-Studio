@@ -802,3 +802,160 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
 #loraRows summary{cursor:pointer;padding:10px 0}
 #loraRows small{display:block;margin-bottom:6px}
 @media(max-width:460px){#loraFilter{flex-basis:100%}#cartPage .mediaHeader{flex-wrap:wrap}}
+
+/* Layout editing */
+.board-tools,.anchor-head,.anchor-row,.board-switch,#elementScope{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.board-switch{background:var(--input-bg);border:1px solid var(--line);padding:3px;border-radius:14px;gap:2px}
+.board-switch button{border:0;background:none;box-shadow:none;color:var(--muted);padding:6px 12px;min-height:34px}
+.board-switch button[aria-pressed=true],#layoutCards .selected{background:var(--grad);color:white;text-shadow:0 1px 2px #00537a}
+.board-stage{margin:10px 0;display:grid;place-items:center;padding:10px;background:#00578012;border:1px solid var(--line);border-radius:16px}
+#layoutBoard{width:min(100%,calc(var(--ratio,1)*clamp(250px,42dvh,680px)));border:1px solid var(--line);border-radius:7px;box-shadow:0 2px 9px #07476230;display:grid;place-items:center;touch-action:pan-y}
+#layoutBoard.dropping{outline:3px solid var(--cyan)}
+#boardEmpty{pointer-events:none;font-size:13px;text-align:center;color:var(--muted)}
+#layoutBoard .regionBox{min-height:0;min-width:0;padding:0;border:1px solid var(--cyan);border-radius:5px;background:#18b4d626;touch-action:none;box-shadow:none}
+#layoutBoard .regionBox.selected{z-index:2;outline:2px solid var(--cyan);box-shadow:0 0 0 3px #ffffffa0}
+.regionBox img{width:100%;height:100%;display:block;object-fit:contain;pointer-events:none}
+#layoutBoard .regionLabel{background:#003753dd;color:white;padding:2px 6px;font-size:12px;pointer-events:none}
+#layoutBoard .regionHandle{width:24px;height:24px;border:0;right:-3px;bottom:-3px;background:radial-gradient(circle at 65% 65%,var(--cyan) 25%,white 27% 34%,transparent 36%);cursor:nwse-resize}
+#layoutCards{display:flex;gap:6px;margin:8px 0;overflow:auto;scrollbar-width:thin}
+#layoutCards button{min-height:36px;border-radius:20px;padding:6px 12px}
+#anchorPanel,.board-more{background:var(--card);padding:12px;border:1px solid var(--line);border-radius:14px}
+#anchorPanel{display:grid;gap:8px;min-width:0}
+#layoutPanel :is(input:not([type=checkbox]),textarea){width:100%;min-width:0}
+.anchor-row>*{flex:1;min-width:0}
+.anchor-head{justify-content:space-between;color:var(--ink)}
+#anchorTitle{overflow-wrap:anywhere}
+#closeAnchor{display:none}
+#anchorThumb{width:46px;height:46px;object-fit:contain;border-radius:8px;background:var(--bg2)}
+#layoutPanel :is(.regionEditor,#sceneFields){display:grid;gap:7px;padding:0;border:0}
+#layoutPanel textarea{line-height:1.5;resize:vertical;min-height:58px}
+#layoutPanel .regionChecks{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#deleteRegion{margin-left:auto}
+#anchorStatus,#scopeHint,#queueStatus,#layoutStatus{font-size:12px;color:var(--muted)}
+#elementScope label,.regionChecks label{display:flex;align-items:center;gap:4px}
+.board-more{margin-top:10px}
+#layoutPanel summary{cursor:pointer}
+#layoutPanel button:not(.regionBox){font-size:13px}
+.queue-tools{margin-bottom:8px}
+#layoutPanel .board-tools:first-child button{flex:auto}
+@media(min-width:960px){
+ .gen-card:has(#layoutPanel:not([hidden])) .controls{position:sticky;top:0}
+}
+@media(max-width:959px){
+ .compose:has(#layoutPanel:not([hidden])){backdrop-filter:none}
+ #layoutPanel:not(.editing) #anchorPanel{display:none}
+ #layoutPanel.editing #anchorPanel{position:fixed;inset:auto 6px calc(66px + env(safe-area-inset-bottom));z-index:9;max-height:48dvh;overflow:auto;overscroll-behavior:contain;background:var(--bg2);box-shadow:0 -8px 32px #003b6052}
+ #closeAnchor{display:block}
+ .anchor-head{position:sticky;top:-12px;background:var(--bg2);z-index:1;padding:4px 0}
+ #layoutBoard{width:min(100%,calc(var(--ratio,1)*33dvh))}
+ #layoutPanel .board-tools button{padding:5px 8px;min-height:40px}
+ #layoutPanel .board-tools:first-child{display:grid;grid-template-columns:repeat(4,auto);gap:4px}
+ #layoutPanel .board-tools:first-child button{font-size:12px;padding:4px 2px}
+ #layoutPanel .board-tools:first-child button#elementAdd{white-space:nowrap}
+ #layoutPanel input,#layoutPanel textarea{font-size:16px}
+ .board-switch button{padding:5px 8px}
+}
+
+#layoutCards{padding:2px 0;align-items:center}
+#layoutCards button:first-child{position:sticky;left:0;z-index:1}
+#layoutCards button:first-child:not(.selected){background:var(--bg2)}
+#anchorPanel textarea{background:var(--input-bg);color:var(--text)}
+#layoutPanel .queue-tools button:disabled{opacity:.65}
+#layoutPanel .regionChecks{margin:4px 0}
+#layoutPanel .regionChecks button{min-height:34px}
+#layoutPanel .board-tools:first-child button{padding-inline:6px}
+#layoutPanel .board-more summary{font-size:13px}
+.board-config{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px}
+.board-buttons{display:grid;grid-template-columns:1fr 1.4fr;gap:6px}
+#layoutPanel .board-buttons button{padding:4px;font-size:12px}
+#layoutPanel .board-config :is(.layoutSize,.row,.layoutActions,.layoutCompiled){margin:0}
+#layoutPanel .board-config .row{display:flex;gap:8px}
+#layoutPanel .board-config label{min-width:0;flex:1}
+#layoutPanel .board-config :is(button,select,input){width:100%;min-height:34px}
+#layoutPanel .board-config .layoutCompiled:empty{display:none}
+#anchorPanel button.primary{flex:1}
+#layoutPanel .anchor-row,#layoutPanel .regionEditor,#layoutPanel #sceneFields{min-width:0}
+#anchorNote{font-size:14px}
+#layoutPanel .anchor-row input{width:0}
+@media(min-width:1280px){
+ #workspaceMain:has(#layoutPanel:not([hidden])){max-width:min(96vw,2800px)}
+ .gen-card:has(#layoutPanel:not([hidden])){
+   grid-template-columns:minmax(0,1.75fr) minmax(370px,1fr);
+ }
+ .gen-card:has(#layoutPanel:not([hidden])):not(:has(.render-settings[open])){
+   align-items:stretch;
+ }
+ .compose:has(#layoutPanel:not([hidden])),
+ .gen-card:has(#layoutPanel:not([hidden])) .controls:not(:has(.render-settings[open])),
+ .gen-card:has(#layoutPanel:not([hidden])) .output,
+ .board-main,.board-side,#anchorPanel,#layoutPanel :is(#sceneFields,#regionEditor){
+   display:flex;flex-direction:column;min-width:0;
+ }
+ .gen-card:has(#layoutPanel:not([hidden])) .controls:not(:has(.render-settings[open])) .output,
+ #layoutPanel,#anchorPanel,#layoutPanel :is(#sceneFields,#regionEditor,#layoutSummary,#regionCaption){
+   flex:1 0 auto;
+ }
+ .gen-card:has(#layoutPanel:not([hidden])) .controls:not(:has(.render-settings[open])) .preview-frame{
+   height:auto;flex:1 0 0;min-height:clamp(300px,100dvh - 460px,1040px);
+ }
+ #layoutPanel{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(310px,1fr);gap:14px}
+ .board-side{gap:10px}
+ #layoutPanel .board-stage{margin:10px 0 2px;flex:1 0 auto;grid-template-columns:minmax(0,1fr)}
+ #layoutBoard{width:min(100%,calc(var(--ratio,1)*clamp(320px,100dvh - 425px,1100px)))}
+ #layoutPanel .queue-tools{margin:0}
+ #layoutPanel #layoutStatus:empty{display:none}
+ #layoutPanel :is(#layoutSummary,#regionCaption){min-height:clamp(84px,11dvh,132px);font-size:clamp(14px,.76vw,18px);line-height:1.65;padding:10px}
+
+ #layoutPanel .board-tools:first-child{display:grid;grid-template-columns:repeat(4,auto);gap:5px}
+ #layoutPanel .board-tools:first-child button{padding-inline:3px}
+ #layoutPanel .board-more{margin-top:0}
+ #layoutPanel #regionText{min-height:60px}
+ #layoutPanel .ref-row button{padding-inline:7px}
+ #layoutPanel .board-tools{gap:5px}
+ #layoutPanel .regionChecks{font-size:12px;gap:5px}
+ #layoutPanel .regionChecks button{padding:4px 6px}
+}
+@media(max-width:959px){
+ #layoutCards{flex-wrap:wrap;max-height:92px;overflow-y:auto;gap:4px}
+ #layoutCards button{font-size:12px;padding:5px 8px}
+ #layoutPanel.editing #anchorPanel{max-height:min(53dvh,490px);padding:10px;gap:6px}
+ .anchor-head{top:-10px}
+ #anchorPanel .regionEditor textarea{min-height:54px}
+ #anchorPanel .ref-row{gap:4px}
+ #anchorPanel .ref-row button{font-size:12px;padding:4px}
+ #layoutPanel .regionChecks{font-size:12px;gap:5px}
+ #layoutPanel .regionChecks button{padding:4px}
+ #layoutPanel .regionTab{max-width:155px}
+}
+
+/* Character bindings and weight groups */
+#cartList .weight-group{padding:0;margin:6px 0;border:0;background:none}
+.weight-group>summary{padding:9px 10px;font-weight:700;background:var(--card);border:1px solid var(--line);border-radius:12px;cursor:pointer}
+#cartPage .cart-bar{background:var(--card);border-radius:12px;border:1px solid var(--line);padding:9px 10px;flex-wrap:wrap}
+#cartPage .cart-bar .ck{color:var(--ink)}
+#cartPage>.row{margin:7px 0;gap:7px}
+#cartPage>.row button{flex:0 0 auto}
+#cartPage>.row input{min-width:0}
+#cartPage #loraStrength{flex:0 0 68px}
+#cartList .weight-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,335px),1fr));gap:6px;margin-top:6px}
+#cartList .weight-group .cart-item{margin:0;min-width:0;gap:6px}
+#cartList .cthumb{flex:none}
+#cartList .ck-kind{color:var(--ink);font-weight:600}
+#cartList .cart-item:has(.ck-kind[data-person]) .ck-kind{order:-1;background:var(--grad);border-radius:8px;color:white;padding:3px 6px}
+#cartList .cart-item:has(.ck-kind[data-person]) .ct{flex:1}
+#cartPage #cartList{padding:6px 0}
+
+#cartList .ct{min-width:0;overflow-wrap:anywhere}
+#personCount{font-size:13px;color:var(--ink)}
+.kb-item[data-slot]{position:relative}
+.kb-item[data-slot]::before{content:attr(data-slot);position:absolute;inset:5px auto auto 5px;background:#03678e;color:white;border:1px solid #fffd;border-radius:9px;padding:2px 7px;font-weight:700;z-index:1}
+#placePeople,#pickPerson{width:100%;overflow-wrap:anywhere}
+#placePeople{margin-top:6px}
+#personChoices{max-height:210px;overflow:auto;overscroll-behavior:contain;padding:4px 0}
+#personChoices button{display:flex;align-items:center;gap:6px;width:100%;text-align:left;margin:3px 0;overflow-wrap:anywhere}
+#personChoices img{width:32px;height:32px;object-fit:cover;border-radius:7px}
+#personPicker,.relation-line{min-width:0}
+.relation-line{display:flex;gap:5px}
+#relationPerson{width:85px;flex:none}
+#layoutPanel #sceneRelation{flex:1;min-width:0}
+#layoutPanel #regionEditor{min-width:0;gap:7px}

@@ -388,7 +388,7 @@ function renderVisionAssetGrid() {
 
     const wrap = document.createElement('div');
     wrap.className = 'vision-asset-thumb-wrap';
-    wrap.title = '点击引用到识图槽（默认图1 → 图2）';
+    wrap.title = anchorSink ? '引用到当前区域' : '点击引用到识图槽（默认图1 → 图2）';
     wrap.onclick = () => quoteAssetToSlot(asset);
 
     const img = document.createElement('img');
@@ -399,8 +399,8 @@ function renderVisionAssetGrid() {
     wrap.append(img);
 
     const mountedSlots = [];
-    if (visionSlots[0]?.assetName === asset.name) mountedSlots.push('图1');
-    if (visionSlots[1]?.assetName === asset.name) mountedSlots.push('图2');
+    if (!anchorSink && visionSlots[0]?.assetName === asset.name) mountedSlots.push('图1');
+    if (!anchorSink && visionSlots[1]?.assetName === asset.name) mountedSlots.push('图2');
     if (mountedSlots.length) {
       const tag = document.createElement('span');
       tag.className = 'vision-asset-slot-tag';
@@ -433,7 +433,19 @@ function renderVisionAssetGrid() {
   }
 }
 
+let anchorSink = null;
+window.mossAnchors = {
+  async save(file) {
+    const data_url = await compressVisionImage(file);
+    const res = await post('/api/vision/assets',{data_url});
+    if(!res.items?.[0]) throw new Error('图片保存失败');
+    return res.items[0];
+  },
+  choose(sink) {anchorSink=sink;openVisionAssetModal();}
+};
+$('visionAssetModal').addEventListener('close',()=>{anchorSink=null;});
 function quoteAssetToSlot(asset) {
+  if(anchorSink){anchorSink(asset);anchorSink=null;$('visionAssetModal').close();return;}
   let slotIdx = -1;
   if (!visionSlots[0]) slotIdx = 0;
   else if (!visionSlots[1]) slotIdx = 1;
@@ -489,7 +501,7 @@ async function openVisionAssetModal() {
   $('visionAssetModal').showModal();
   try {
     await refreshVisionAssets();
-    setVisionAssetStatus(`共 ${visionAssetsCache.length} 张参考图 · 默认按图1 → 图2 顺序引用`, false);
+    setVisionAssetStatus(`共 ${visionAssetsCache.length} 张参考图`, false);
   } catch (error) {
     setVisionAssetStatus(error.message || String(error), true);
   }
@@ -849,7 +861,10 @@ $('generate').onclick = async () => {
     if (window.mossStudio) body.terms = window.mossStudio.snapshot();
     for (const key of ['prompt','negative']) body[key] = $(key).value;
     for (const key of ['width','height','seed','steps','cfg','shift']) body[key] = Number($(key).value);
-    if (window.mossLayout.enabled()) body.layout = window.mossLayout.snapshot();
+    if (window.mossLayout.enabled()) {
+      if (window.mossLayout.pending()) throw new Error('请等待画布任务完成');
+      body.layout = window.mossLayout.snapshot();
+    }
     const job = await post('/api/generate', body);
     active = job.id;
     localStorage.setItem('moss-job', active);

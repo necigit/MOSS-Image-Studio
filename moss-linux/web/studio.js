@@ -28,7 +28,65 @@
     const people = chars.length ? ` · ${f}女${m}男${o ? o + '其他' : ''}` : '';
     element('selectedTermCount').textContent = state.items.length ? `已选 ${state.items.length} 项${people} · ${state.enabled ? '启用' : '停用'}` : '未选词条';
   }
+  const rows = new WeakMap();
+  const folded = new Set();
+  const number = n => String(n).padStart(2,'0');
+  const characters = () => state.items.filter(i=>i.kind==='character');
+  function assignSlots() {
+    const people=characters(), used=new Set();
+    for (const p of people) {
+      if (Number.isInteger(p.slot) && p.slot>0 && p.slot<=20 && !used.has(p.slot)) used.add(p.slot);
+      else delete p.slot;
+    }
+    for (const p of people) if (!p.slot) {
+      let n=1;
+      while (used.has(n)) n++;
+      if (n>20) break;
+      p.slot=n; used.add(n);
+    }
+  }
+  function cast() {
+    return characters().filter(i=>i.slot).sort((a,b)=>a.slot-b.slot).map(i=>{
+      const lab=itemLabel(i);
+      return {key:i.key, slot:i.slot, title:number(i.slot)+' · '+lab.name,
+        image:lab.thumb ? thumbnailUrl('character',lab.thumb) : '', active:state.enabled && i.weight>0};
+    });
+  }
+  function updatePeople() {
+    const people=cast(), selected=new Set(characters().map(i=>i.key)), total=selected.size;
+    const count=element('personCount');
+    count.textContent='人物 '+total+' / 20'+(total>=20?' · 请先移除再添加':'');
+    count.hidden=kind!=='character';
+    if (kind==='character') {
+      for (const button of element('kbList').querySelectorAll('[data-character]')) {
+        const p=people.find(i=>i.key===button.dataset.character);
+        button.disabled=!p && total>=20 && !selected.has(button.dataset.character);
+        if (p) button.dataset.slot=number(p.slot); else delete button.dataset.slot;
+      }
+    }
+    window.mossLayout?.setPeople?.(people);
+  }
+  function groupRows(list, add) {
+    for (const [title,kinds] of [['LoRA',['lora']],['人物',['character']],['画风',['artist','style']],['自定义词条',['term']]]) {
+      const entries=state.items.filter(i=>kinds.includes(i.kind));
+      if (!entries.length) continue;
+      if (title==='人物') entries.sort((a,b)=>a.slot-b.slot);
+      const section=document.createElement('details'), header=document.createElement('summary');
+      section.className='weight-group';
+      section.open=!folded.has(title);
+      header.textContent=title+' · '+entries.length+(title==='人物'?' / 20':'');
+      section.append(header);
+      section.ontoggle=()=>{if(section.isConnected) section.open?folded.delete(title):folded.add(title);};
+      const grid=document.createElement('div');
+      grid.className='weight-grid';
+      for (const item of entries) add(item,grid);
+      section.append(grid);
+      list.append(section);
+    }
+  }
+
   function renderCart() {
+    assignSlots(); updatePeople();
     const list = element('cartList'); list.replaceChildren();
     element('termsEnabled').checked = state.enabled;
     element('includeWork').checked = state.include_work;
@@ -36,13 +94,14 @@
     headline();
     element('cartCount').textContent = state.items.length ? `已加载 ${state.items.length} 条条件${state.enabled ? '' : '（停用）'}` : '未加载条件';
     if (!state.items.length) { list.textContent = '购物车空，去知识库点选，或加入自定义词条。'; return; }
-    state.items.forEach(item => {
+    groupRows(list, (item,group) => {
       const card = document.createElement('div'); card.className = 'cart-item';
       const title = document.createElement('div'); title.className = 'ct';
       const lab = itemLabel(item);
       if (lab.thumb) { const im = document.createElement('img'); im.className = 'cthumb'; im.src = thumbnailUrl(item.kind, lab.thumb); im.loading = 'lazy'; im.alt = ''; title.append(im); }
       const tx = document.createElement('span'); tx.textContent = lab.name; title.append(tx);
-      const kindTag = document.createElement('span'); kindTag.className = 'ck-kind'; kindTag.textContent = labels[item.kind] || item.kind;
+      const kindTag = document.createElement('span'); kindTag.className = 'ck-kind'; kindTag.textContent = item.kind==='character' ? (item.slot ? number(item.slot) : '超限') : labels[item.kind] || item.kind;
+      if (item.kind==='character') kindTag.dataset.person='';
       const actions = document.createElement('div'); actions.className = 'cops';
       if (item.kind === 'lora') {   // LoRA 预留：强度可输入（weight 即强度，随条目持久化）
         const strength = document.createElement('input');
@@ -56,11 +115,11 @@
       }
       const remove = document.createElement('button'); remove.textContent = '×'; remove.setAttribute('aria-label', '移除词条 ' + item.key);
       remove.onclick = () => { state.items = state.items.filter(entry => entry !== item); renderCart(); changed(); };
-      actions.append(remove); card.append(title, kindTag, actions); list.append(card);
+      actions.append(remove); card.append(title, kindTag, actions); group.append(card); rows.set(item,card);
     });
   }
   function changed() {
-    clearTimeout(saveTimer); element('termsPreview').textContent = '';
+    countVersion++; clearTimeout(saveTimer); element('termsPreview').textContent = '';
     clearTimeout(countTimer); countTimer = setTimeout(updateCounts, 600);   // 人数统计实时校准（服务端权威）
     const target = window.mossWorkspace?.current().id;
     if (!target) return;
@@ -71,9 +130,8 @@
   }
   let countTimer = null, countVersion = 0;
   function refreshLabels() {   // 就地更新标题/缩略图，不动滑条（避免打断拖拽）
-    const rows = element('cartList').children;
     state.items.forEach((item, i) => {
-      const row = rows[i]; if (!row) return;
+      const row = rows.get(item); if (!row) return;
       const t = row.querySelector('.ct'); if (!t) return;
       const lab = itemLabel(item);
       const span = t.querySelector('span');
@@ -93,7 +151,7 @@
       if (Array.isArray(data.labels)) {
         labelMap = {};
         for (const lab of data.labels) labelMap[lab.kind + ':' + lab.key] = {name: lab.name, thumb: lab.thumb};
-        refreshLabels();
+        refreshLabels(); updatePeople();
       }
       const c = data.counts || {};
       if ((c.female || 0) + (c.male || 0) + (c.other || 0)) {
@@ -223,6 +281,7 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
       for (const item of data.items) {
         const card = document.createElement('button'); card.className = 'kb-item';
         card.title = item.key;
+        if (item.kind==='character') card.dataset.character=item.key;
         const selected = () => state.items.some(entry => entry.kind === item.kind && entry.key === item.key);
         card.classList.toggle('selected', selected()); card.setAttribute('aria-pressed', String(selected()));
         const thumb = item.thumb ? document.createElement('img') : document.createElement('div');
@@ -238,12 +297,14 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
         body.append(name, translated, details); card.append(thumb, body);
         card.onclick = () => {
           if (selected()) state.items = state.items.filter(entry => entry.kind !== item.kind || entry.key !== item.key);
+          else if (item.kind==='character' && characters().length>=20) {element('kbStatus').textContent='最多选择 20 位人物';return;}
           else if (state.items.length < 64) state.items.push({kind: item.kind, key: item.key, weight: 1, gender: item.gender || '', name: item.name_zh || '', thumb: item.thumb || ''});
           else { element('kbStatus').textContent = '最多选择 64 项'; return; }
           card.classList.toggle('selected', selected()); card.setAttribute('aria-pressed', String(selected())); renderCart(); changed();
         };
         element('kbList').append(card);
       }
+      updatePeople();
       element('kbStatus').textContent = kind === 'lora'
         ? (data.items.length ? '点击选择 / 取消；强度在「权重区」调整。同名 .txt 扳机词在生成时自动注入。仅扫描 MOSS LoRA，非其他模型通用。' : '未找到匹配的 MOSS LoRA；请检查搜索词或 models/lora 目录。')
         : data.available ? (data.items.length ? '' : '没有命中，换个关键词试试') : '共享知识库未挂载或没有索引；仍可使用自定义词条。';
@@ -379,7 +440,7 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
     setLoras,
     snapshot, flush, loadKB,
     leaveKB: () => { version++; clearTimeout(searchTimer); element('kbList').replaceChildren(); },
-    load: value => { clearTimeout(saveTimer); state = {items: [], enabled: true, include_work: true, full_tags: false, ...value}; original = null; element('originalPromptBox').hidden = true; element('termsPreview').textContent = ''; renderCart(); updateCounts(); },
+    load: value => { clearTimeout(saveTimer); state = {enabled: true, include_work: true, full_tags: false, ...value, items:(value?.items||[]).map(i=>({...i}))}; original = null; element('originalPromptBox').hidden = true; element('termsPreview').textContent = ''; renderCart(); updateCounts(); },
     captureOriginal: () => { original = element('prompt').value; element('originalPromptText').textContent = original; element('originalPromptBox').hidden = false; },
     captureOriginalOnce: value => {
       if (original !== null) return;
