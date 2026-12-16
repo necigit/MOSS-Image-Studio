@@ -837,7 +837,7 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
 #layoutPanel summary{cursor:pointer}
 #layoutPanel button:not(.regionBox){font-size:13px}
 .queue-tools{margin-bottom:8px}
-#layoutPanel .board-tools:first-child button{flex:auto}
+#layoutPanel .board-main>.board-tools:first-child button{flex:auto}
 @media(min-width:960px){
  .gen-card:has(#layoutPanel:not([hidden])) .controls{position:sticky;top:0}
 }
@@ -849,9 +849,9 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
  .anchor-head{position:sticky;top:-12px;background:var(--bg2);z-index:1;padding:4px 0}
  #layoutBoard{width:min(100%,calc(var(--ratio,1)*33dvh))}
  #layoutPanel .board-tools button{padding:5px 8px;min-height:40px}
- #layoutPanel .board-tools:first-child{display:grid;grid-template-columns:repeat(4,auto);gap:4px}
- #layoutPanel .board-tools:first-child button{font-size:12px;padding:4px 2px}
- #layoutPanel .board-tools:first-child button#elementAdd{white-space:nowrap}
+ #layoutPanel .board-main>.board-tools:first-child{display:grid;grid-template-columns:repeat(4,auto);gap:4px}
+ #layoutPanel .board-main>.board-tools:first-child button{font-size:12px;padding:4px 2px}
+ #layoutPanel .board-main>.board-tools:first-child button#elementAdd{white-space:nowrap}
  #layoutPanel input,#layoutPanel textarea{font-size:16px}
  .board-switch button{padding:5px 8px}
 }
@@ -863,7 +863,7 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
 #layoutPanel .queue-tools button:disabled{opacity:.65}
 #layoutPanel .regionChecks{margin:4px 0}
 #layoutPanel .regionChecks button{min-height:34px}
-#layoutPanel .board-tools:first-child button{padding-inline:6px}
+#layoutPanel .board-main>.board-tools:first-child button{padding-inline:6px}
 #layoutPanel .board-more summary{font-size:13px}
 .board-config{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px}
 .board-buttons{display:grid;grid-template-columns:1fr 1.4fr;gap:6px}
@@ -901,13 +901,13 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
  #layoutPanel{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(310px,1fr);gap:14px}
  .board-side{gap:10px}
  #layoutPanel .board-stage{margin:10px 0 2px;flex:1 0 auto;grid-template-columns:minmax(0,1fr)}
- #layoutBoard{width:min(100%,calc(var(--ratio,1)*clamp(320px,100dvh - 425px,1100px)))}
+ #layoutBoard{width:min(100%,calc(var(--ratio,1)*clamp(320px,100dvh - 491px,1100px)))}
  #layoutPanel .queue-tools{margin:0}
  #layoutPanel #layoutStatus:empty{display:none}
  #layoutPanel :is(#layoutSummary,#regionCaption){min-height:clamp(84px,11dvh,132px);font-size:clamp(14px,.76vw,18px);line-height:1.65;padding:10px}
 
- #layoutPanel .board-tools:first-child{display:grid;grid-template-columns:repeat(4,auto);gap:5px}
- #layoutPanel .board-tools:first-child button{padding-inline:3px}
+ #layoutPanel .board-main>.board-tools:first-child{display:grid;grid-template-columns:repeat(4,auto);gap:5px}
+ #layoutPanel .board-main>.board-tools:first-child button{padding-inline:3px}
  #layoutPanel .board-more{margin-top:0}
  #layoutPanel #regionText{min-height:60px}
  #layoutPanel .ref-row button{padding-inline:7px}
@@ -959,3 +959,29 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
 #relationPerson{width:85px;flex:none}
 #layoutPanel #sceneRelation{flex:1;min-width:0}
 #layoutPanel #regionEditor{min-width:0;gap:7px}
+
+/* Shared canvas actions stay outside the mobile region drawer. */
+.whole-controls{display:grid;gap:7px;margin-top:4px}
+.whole-controls label,.scan-tools label{display:flex;align-items:center;gap:5px;font-size:13px}
+.whole-controls .board-tools{gap:6px}
+.whole-controls .queue-tools{margin:0}
+.whole-controls .queue-tools select{flex:1;min-width:112px}
+#resultNotice{color:var(--ink);font-size:12px}
+#layoutPanel .whole-controls #undoBoard{min-height:30px;padding:3px 8px}
+#layoutPanel .whole-controls .board-tools:last-child{min-width:0}
+#layoutPanel .whole-controls .board-tools:last-child:has(#useOutput[hidden]):has(#queueStatus:empty){display:none}
+.whole-action{display:flex;gap:6px}
+.whole-action input{flex:1;min-width:0}
+.whole-action button{white-space:nowrap}
+#queueStatus,#anchorStatus{font-size:12px;overflow-wrap:anywhere}
+#anchorPanel :is(#boardOutput,#observations){min-width:0;padding:7px 9px;margin:0;background:var(--input-bg);border-radius:10px;border:1px solid var(--line)}
+#observedText{font-size:14px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap;max-height:160px;overflow:auto}
+#anchorPanel #resultText{margin-top:6px;min-height:108px;font-size:15px;padding:8px}
+#anchorPanel .scan-tools:has(#scanOne[hidden]){display:none}
+#layoutPanel #layoutStatus:not(:empty){overflow-wrap:anywhere;margin-top:7px}
+@media(max-width:959px){
+ #layoutPanel .whole-controls .queue-tools button{padding:4px 7px;font-size:12px}
+ #layoutPanel .whole-controls select{padding:5px;font-size:14px;min-height:39px}
+ #layoutPanel .whole-controls .queue-tools{display:flex;flex-wrap:wrap}
+ #anchorPanel #resultText{font-size:16px}
+}

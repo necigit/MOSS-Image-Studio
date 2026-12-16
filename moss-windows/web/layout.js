@@ -15,7 +15,10 @@
   function fresh() {
     return {enabled: false, selected: 0, cards: [], draft: {width: Number(element('width').value), height: Number(element('height').value), bbox_coord_space: 'abs', bbox_format: 'xyxy', summary: {caption: '', canvas: 'single'}, items: []}};
   }
-  function changed() {
+  function changed(dirty=true) {
+    if (dirty && state.scene?.result) state.scene.outdated=true;
+    if (!batch && dirty) element('queueStatus').textContent='';
+    if (state.scene) element('resultNotice').hidden=!(state.scene.useResult && state.scene.outdated);
     version++;
     element('layoutStatus').textContent = '';
     element('layoutCompiled').textContent = '';
@@ -105,7 +108,8 @@
   const subject = card => card === state.scene ? state.draft.summary : state.draft.items[state.cards.indexOf(card)];
   const references = () => [state.scene, ...state.cards];
   const status = message => { ui('layoutStatus').textContent = message; };
-  const failedEdits = new WeakSet(), history = new WeakMap(), stages = new WeakMap(), revisions = new WeakMap();
+  let undo=null;
+  const stages=new WeakMap();
   const thumb = name => '/api/layout/thumb/' + encodeURIComponent(name);
   let roster=new Map();
   const actor = card => roster.get(card.person);
@@ -123,7 +127,7 @@
       if (!card.person) continue;
       const old=before.get(card.person), p=actor(card);
       if (!p) {
-        delete card.person; touch(card);
+        delete card.person; if(card.result)state.scene.useResult=false; touch(card);
       } else if (old && old.active!==p?.active) touch(card);
     }
     if (state.enabled) {
@@ -172,10 +176,11 @@
   function bindPerson(p) {
     const c=current();
     if (p?.key===c.person) {refreshPicker();return;}
-    if (p && subject(c).caption.trim() && c.person &&
+    if (p && (subject(c).caption.trim() || c.result) && c.person &&
         !confirm('更换人物会保留原描述，请检查旧人物特征。继续？')) return;
     if (p) c.person=p.key; else delete c.person;
-    c.done=false;history.delete(c);touch(c);select(state.selected);
+    if(c.result)state.scene.useResult=false;
+    touch(c);select(state.selected);
   }
   function linkRelation(scene,text) {
     scene.relation=text;
@@ -210,12 +215,11 @@
   };
 
   function touch(card) {
-    revisions.set(card, (revisions.get(card) || 0) + 1);
     stages.delete(card);
     changed();
   }
   function badge(card) {
-    return stages.get(card) || (card.asset ? (card.done ? '已识图' : '待识图') : '');
+    return stages.get(card) || (card.asset ? (card.skip ? '已跳过' : card.facts ? '已识图' : '待识图') : '');
   }
   function renderCards() {
     cards.replaceChildren();
@@ -228,14 +232,12 @@
       cards.append(b);
     }
     ui('boardEmpty').hidden = state.cards.some(c => !c.free);
-    ui('retryRegions').hidden = !!batch || !references().some(c => stages.get(c) === '失败');
-    ui('scanAll').hidden = !!batch;
-    ui('stopRegions').hidden = !batch;
-    ui('scanAll').disabled = uploading || !references().some(c=>c.asset && !c.done && c.enabled !== false);
-    ui('expandRegion').disabled = ui('editRegion').disabled = !!batch || uploading;
-    const card = current();
-    ui('anchorStatus').textContent = badge(card);
-    ui('undoRegion').hidden = !history.has(card);
+    ui('retryRegions').hidden=!!batch || !scans().some(c=>stages.get(c)==='失败');
+    ui('scanAll').hidden=!!batch||!scans().length;
+    ui('stopRegions').hidden=!batch;
+    for(const id of ['expandBoard','scanOne','scanAll','retryRegions','undoBoard'])
+      ui(id).disabled=!!batch||uploading;
+    ui('anchorStatus').textContent=badge(current());
   }
   function select(index, open=true) {
     whole = index < 0 || !state.cards.length;
@@ -254,7 +256,7 @@
     if (card.asset) ui('anchorThumb').src = thumb(card.asset);
     else ui('anchorThumb').removeAttribute('src');
     ui('anchorPick').textContent = card.asset ? '替换图片' : '添加参考图';
-    ui('expandRegion').textContent = card.asset ? '识图扩写' : '扩写';
+    renderResults();
     summary.value = state.draft.summary.caption;
     ui('sceneRelation').value = state.scene.relation || '';
     if (!whole) {
@@ -279,7 +281,7 @@
     }
   }
   function load(value) {
-    session++; gesture=null; stop();
+    session++; gesture=null; stop();undo=null;
     state = value ? clone(value) : fresh();
     state.scene ||= {};
     state.cards.forEach((card,i) => {card.uid ||= uid(); card.role ||= state.draft.items[i].label;});
@@ -302,7 +304,7 @@
       ui('width').value = state.draft.width;
       ui('height').value = state.draft.height;
     } else { session++; stop(); ui('queueStatus').textContent=''; panel.classList.remove('editing'); }
-    changed(); updateMode(); select(whole ? -1 : state.selected, false);
+    changed(false); updateMode(); select(whole ? -1 : state.selected, false);
   };
   ui('modeBoard').onclick = () => { if (!toggle.checked) toggle.click(); };
   ui('modePrompt').onclick = () => { if (toggle.checked) toggle.click(); };
@@ -314,10 +316,10 @@
       touch(c); renderCards();
     };
   }
-  bind('layoutSummary', (c,item,v) => {item.caption=v; if (c.asset) c.done=!!v.trim();});
+  bind('layoutSummary', (c,item,v) => {item.caption=v;});
   bind('sceneRelation', (c,item,v) => {linkRelation(c,v);});
-  bind('anchorNote', (c,item,v) => {c.note=v; c.done=false;});
-  bind('regionCaption', (c,item,v) => {item.caption=v; if (c.asset) c.done=!!v.trim();});
+  bind('anchorNote', (c,item,v) => {c.note=v;});
+  bind('regionCaption', (c,item,v) => {item.caption=v;});
   bind('regionText', (c,item,v) => {item.text=v;});
   bind('regionName', (c,item,v) => {c.name=v; ui('anchorTitle').textContent=titleOf(c); draw();});
   function addRegion(role='object', point, asset, defer=false) {
@@ -344,7 +346,8 @@
     if (item.text && role!=='text' && !confirm('切换类型将清除文字原文，继续？')) {e.target.value=c.role;return;}
     if (c.name===types[c.role]+' '+(state.selected+1)) c.name=types[role]+' '+(state.selected+1);
     if(role!=='character') delete c.person;
-    c.role=role;c.free=role==='element';c.done=false;
+    c.role=role;c.free=role==='element';clearScan(c);
+    if(c.result)state.scene.useResult=false;
     if(c.free)c.locked=false;
     item.label=['element','environment'].includes(role)?'object':role;
     if (role==='text') item.text ||= ''; else delete item.text;
@@ -388,9 +391,9 @@
     setGeometry({...geometry(), width: chosen[0], height: chosen[1]}); changed(); draw();
   };
   element('layoutExample').onclick = () => {
-    if (state.cards.length && !confirm('用左右分区示例替换当前画布草稿？')) return;
+    if ((state.cards.length || state.scene.result || state.draft.summary.caption) && !confirm('用左右分区示例替换当前画布草稿？')) return;
     const width = state.draft.width, height = state.draft.height;
-    stop();state.scene={};
+    stop();undo=null;state.scene={};
     state.draft.summary.caption = 'Minimalist studio still life on ivory, soft daylight and gentle shadows.';
     state.draft.items = [
       {label: 'object', caption: 'One red apple with a brown stem, smooth red skin and a soft contact shadow.', bbox: [Math.round(width * .08), Math.round(height * .25), Math.round(width * .45), Math.round(height * .85)]},
@@ -459,7 +462,7 @@
   function attach(card, name) {
     if (!references().includes(card)) return;
     if (name) card.asset=name; else delete card.asset;
-    card.done=false;touch(card);
+    clearScan(card);touch(card);
     if (card===current()) select(whole?-1:state.selected);
     else {draw();renderCards();}
   }
@@ -510,62 +513,144 @@
     const files=Array.from(e.clipboardData?.files||[]).filter(f=>f.type.startsWith('image/'));
     if (files.length) {e.preventDefault();upload(files,ui('anchorPanel').contains(e.target)?current():null);}
   });
+  const activeCards=()=>references().filter(c=>c.enabled!==false);
+  const scans=()=>activeCards().filter(c=>c.asset&&!c.skip);
+  function scanSpec(c) {
+    return {asset:c.asset, role:c.role||'scene', scanKey:c.scanKey, facts:!!c.facts};
+  }
+  function clearScan(c) {
+    delete c.facts;delete c.scanKey;delete c.skip;delete c.done;
+  }
+  function renderResults() {
+    const c=current(), s=state.scene;
+    ui('scanOne').hidden=ui('omitScan').hidden=!c.asset;
+    ui('scanOne').textContent=c.facts?'重新识图':'识图';
+    ui('skipScan').checked=!!c.skip;
+    ui('observations').hidden=!c.facts;
+    ui('observedText').textContent=c.facts||'';
+    ui('boardOutput').hidden=c.result===undefined;
+    ui('resultText').value=c.result||'';
+    ui('useOutput').hidden=s.result===undefined;
+    ui('resultNotice').hidden=!(s.useResult&&s.outdated);
+    ui('useResult').checked=!!s.useResult;
+    ui('undoBoard').hidden=!undo;
+    ui('boardMode').value=s.mode||'custom';
+    ui('boardSearch').checked=!!s.search;
+    ui('boardInstruction').value=s.direction||'';
+    ui('boardInstruction').placeholder=s.mode==='edit'?'填写整体微调要求':'补充方向（可选）';
+    ui('expandBoard').textContent=s.mode==='edit'?'整体微调':'整体扩写';
+  }
   function stop() {
     if (batch) {batch.cancel=true; ui('queueStatus').textContent='当前请求结束后停止';}
   }
-  function commit(card, caption) {
-    const item=subject(card);
-    history.set(card,{caption:item.caption,done:!!card.done});
-    item.caption=caption;card.done=!!card.asset;touch(card);
-    if(current()===card) ui(whole?'layoutSummary':'regionCaption').value=caption;
+  function keep(job) {
+    return job.session===session && state.enabled && !job.cancel;
   }
-  ui('undoRegion').onclick=()=>{
-    const card=current(), old=history.get(card);
-    if (old) {commit(card,old.caption);card.done=old.done;history.delete(card);renderCards();}
+  function applyOutput(data) {
+    const enabled=state.cards.map((c,i)=>[c,'R'+(i+1)]).filter(([c])=>c.enabled!==false);
+    if (!data.summary?.trim() || Object.keys(data.captions||{}).length!==enabled.length ||
+        enabled.some(([,id])=>!data.captions[id]?.trim())) throw new Error('扩写结果不完整，已保留原结果');
+    undo={scene:state.scene, use:state.scene.useResult, values:activeCards().map(c=>[c,c.result])};
+    state.scene.result=data.summary;
+    state.scene.useResult=true;state.scene.outdated=false;
+    for(const [c,id] of enabled)c.result=data.captions[id];
+    changed(false); renderResults();
+    ui('boardOutput').open=true;
+  }
+  ui('undoBoard').onclick=()=>{
+    if (!undo || state.scene!==undo.scene) return;
+    for(const [c,value] of undo.values)c.result=value;
+    state.scene.useResult=undo.use;state.scene.outdated=true;undo=null;
+    ui('queueStatus').textContent='已还原上次扩写前的结果';
+    changed();renderResults();
   };
-  async function run(targets, edit=false) {
-    if (batch || uploading || !targets.length) return;
-    status('');
-    const job={session, cancel:false};
-    batch=job;
-    const queue=targets.map(card=>({card,revision:revisions.get(card)}));
-    let failed=0, complete=0, skipped=0;
-    targets.forEach(c=>stages.set(c,'排队'));
+  ui('useResult').onchange=e=>{state.scene.useResult=e.target.checked;changed(false);};
+  ui('resultText').oninput=e=>{current().result=e.target.value;changed(false);};
+  ui('boardMode').onchange=e=>{state.scene.mode=e.target.value;changed(false);renderResults();};
+  ui('boardSearch').onchange=e=>{state.scene.search=e.target.checked;changed(false);};
+  ui('boardInstruction').oninput=e=>{state.scene.direction=e.target.value;changed();};
+  ui('boardInstruction').onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing){e.preventDefault();ui('expandBoard').click();}
+  };
+  ui('skipScan').onchange=e=>{
+    const c=current();c.skip=e.target.checked;touch(c);renderCards();
+  };
+  async function run(targets, expand=false, force=false) {
+    if (batch || uploading) return;
+    if (expand && state.scene.mode==='edit'&&!state.scene.direction?.trim()) {
+      status('请填写微调指令');ui('boardInstruction').focus();return;
+    }
+    const job={session,cancel:false};
+    const progress=ui('queueStatus'), post=window.mossApi.post;
+    const specs=targets.map(scanSpec);
+    if (expand) {
+      const missing=state.draft.items.findIndex((item,i)=>state.cards[i].enabled!==false &&
+        item.label==='text'&&!item.text?.trim());
+      if(missing>=0){status('请填写第 '+(missing+1)+' 区的文字原文');select(missing);return;}
+    }
+    const terms=window.mossStudio?.snapshot();
+    const unchanged=()=>JSON.stringify(terms)===JSON.stringify(window.mossStudio?.snapshot());
+    let expected=version, complete=0, errors=[];
+    batch=job;status('');renderCards();
+    progress.textContent=targets.length?'检查参考图…':'准备扩写…';
     try {
-      for(const [n,{card,revision}] of queue.entries()) {
-        if(job.cancel)break;
-        if(!references().includes(card)||revisions.get(card)!==revision) {skipped++;continue;}
-        const index=state.cards.indexOf(card), scene=state.scene;
-        const globalVersion=revisions.get(scene);
-        stages.set(card,'处理中');renderCards();
-        ui('queueStatus').textContent=(n+1)+' / '+targets.length+' · '+(card.name||'整体画面');
+      const pending=!targets.length||force ? targets.map((_,i)=>i) :
+        (await post('/api/layout/pending',{cards:specs})).pending;
+      if(!keep(job))return;
+      for (const c of targets) stages.delete(c);
+      const valid=i=>references().includes(targets[i])&&targets[i].enabled!==false&&
+        targets[i].asset===specs[i].asset&&(targets[i].role||'scene')===specs[i].role&&!targets[i].skip;
+      for (const i of pending) if(valid(i)) stages.set(targets[i],'排队');
+      for (const [n,i] of pending.entries()) {
+        if(!keep(job))return;
+        const c=targets[i];
+        if(!valid(i))continue;
+        const name=c===state.scene?'整体画面':titleOf(c);
+        stages.set(c,'识图中');renderCards();
+        progress.textContent='识图 '+(n+1)+' / '+pending.length+' · '+name;
         try {
-          const response=await window.mossApi.post('/api/layout/expand',{
-            layout:snapshot(), terms:window.mossStudio?.snapshot(), index, edit:edit ?? failedEdits.has(card), conversation_id:window.mossWorkspace?.current().id
-          });
-          if(job.session!==session || !state.enabled)break;
-          if(!references().includes(card)||revision!==revisions.get(card)||globalVersion!==revisions.get(scene)){
-            stages.delete(card);skipped++;continue;
-          }
-          commit(card,response.caption);stages.set(card,'已完成');complete++;
-        }catch(e){
-          if(job.session!==session || !state.enabled)break;
-          if(!references().includes(card)||revision!==revisions.get(card)){skipped++;continue;}
-          if(edit) failedEdits.add(card); else if(edit===false) failedEdits.delete(card);
-          stages.set(card,'失败');failed++;status((card.name||'整体画面')+' · '+e.message);
+          const result=await post('/api/layout/scan',{...specs[i],force});
+          if(job.session!==session || !state.enabled)return;
+          if(!valid(i))continue;
+          c.facts=result.facts;c.scanKey=result.scanKey;
+          stages.delete(c);complete++;changed();expected++;
+          if(c===current())renderResults();
+        } catch(e) {
+          if(!keep(job))return;
+          if(!valid(i))continue;
+          stages.set(c,'失败');errors.push(name+' · '+e.message);
         }
       }
-    } finally {
-      targets.forEach(c=>{if(['排队','处理中'].includes(stages.get(c)))stages.delete(c);});
+      if(!keep(job))return;
+      if(errors.length)throw new Error(errors[0]+'。可重试或在对应区域勾选跳过识图');
+      if(!expand) {
+        progress.textContent=complete?'已识别 '+complete+' 张':'已复用识图结果';
+        return;
+      }
+      if(expected!==version||!unchanged())throw new Error('画布或词条有修改，请重新扩写');
+      progress.textContent='正在整体扩写…';
+      const data=await post('/api/layout/whole',{layout:snapshot(),terms});
+      if(!keep(job))return;
+      if(expected!==version||!unchanged())throw new Error('画布或词条有修改，未覆盖当前内容');
+      applyOutput(data);
+      progress.textContent='已完成 · 整体画面和 '+Object.keys(data.captions).length+' 个区域';
+    }catch(e){
+      if(keep(job)){progress.textContent='';status(e.message);}
+    }finally{
+      for(const c of targets)if(['排队','识图中'].includes(stages.get(c)))stages.delete(c);
       batch=null;renderCards();
-      if(job.session===session)ui('queueStatus').textContent=[job.cancel?'已停止':'',complete+' 项完成',failed?failed+' 项失败':'',skipped?skipped+' 项已修改，跳过':''].filter(Boolean).join(' · ');
+      if(job.session===session&&job.cancel)progress.textContent='已停止';
     }
   }
-  ui('expandRegion').onclick=()=>run([current()]);
-  ui('editRegion').onclick=()=>run([current()],true);
-  ui('scanAll').onclick=()=>run(references().filter(c=>c.asset&&!c.done&&c.enabled!==false));
-  ui('retryRegions').onclick=()=>run(references().filter(c=>c.enabled!==false&&stages.get(c)==='失败'),null);
+  ui('scanOne').onclick=()=>{
+    const c=current();if(c.skip){c.skip=false;changed();renderResults();}
+    run([c],false,!!c.facts);
+  };
+  ui('scanAll').onclick=()=>run(scans());
+  ui('retryRegions').onclick=()=>run(scans().filter(c=>stages.get(c)==='失败'));
   ui('stopRegions').onclick=stop;
+  ui('expandBoard').onclick=()=>run(scans(),true);
+
 
   function snapshot() { return clone(state); }
   window.mossLayout = {setPeople, load, snapshot, resize, enabled: () => state.enabled, pending: () => !!batch || uploading, onchange: null};

@@ -127,6 +127,112 @@ class LayoutChecks(unittest.TestCase):
             server.compile_board(editor)
 
 
+    def test_scan_cache_and_invalidation(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as folder, patch.object(server, 'INPUT', Path(folder)), \
+                patch.object(server, '_normalize_ref_images', return_value=[{'b64':'test'}]), \
+                patch.object(server, 'llm', return_value='{"facts":"silver feather"}') as llm:
+            Path(folder, 'bird.jpg').write_bytes(b'image')
+            card = {'asset':'bird.jpg', 'role':'element'}
+            scan = lambda: self.client.post('/api/layout/scan', json=card)
+            pending = lambda: self.client.post('/api/layout/pending', json={'cards':[card]}).json['pending']
+            self.assertEqual(pending(), [0])
+            first = scan().json
+            self.assertEqual(scan().json, first)
+            self.assertEqual(llm.call_count, 1)
+            self.assertEqual(len(llm.call_args.args[0][-1]['content']), 2)
+            card.update(first)
+            self.assertEqual(pending(), [])
+            card['force'] = True
+            self.assertEqual(scan().status_code, 200)
+            self.assertEqual(llm.call_count, 2)
+            with patch.object(server, 'config', return_value={'model':'other'}):
+                self.assertEqual(pending(), [0])
+            card['role'] = 'object'
+            self.assertEqual(pending(), [0])
+            self.assertEqual(scan().status_code, 200)
+            self.assertEqual(llm.call_count, 3)
+
+    def test_whole_board_one_call_preserves_inputs(self):
+        editor = example()
+        editor['scene'] = {'direction':'cool blue', 'relation':'A dancer holds the gear.'}
+        editor['cards'][1].update(role='element', free=True)
+        original = copy.deepcopy(editor)
+        rows = [{'id':'R3','caption':'Blue lettering.'},
+                {'id':'R2','caption':'One tiny gear.'},
+                {'id':'R1','caption':'A dancer holding it.'}]
+        answer = json.dumps({'summary':'A cool room.', 'regions':rows})
+        with patch.object(server,'llm',return_value=answer) as model:
+            response = self.client.post('/api/layout/whole',json={'layout':editor})
+            self.assertEqual(response.status_code, 200, response.json)
+            self.assertEqual(model.call_count, 1)
+            prompt = json.loads(model.call_args.args[0][-1]['content'])
+            self.assertEqual(prompt['regions'][0]['box'], [3.125,3.906,48.828,88.867])
+            self.assertNotIn('box',prompt['regions'][1])
+            self.assertNotIn('current',prompt['regions'][0])
+            self.assertEqual(prompt['instruction'], 'cool blue')
+            self.assertEqual(response.json['captions']['R1'],rows[2]['caption'])
+        self.assertEqual(editor,original)
+        editor['scene'].update(result=response.json['summary'],useResult=True,mode='edit')
+        for i, card in enumerate(editor['cards']):
+            card['result']=response.json['captions']['R'+str(i+1)]
+        draft, compiled=server.compile_board(editor)
+        self.assertIn('One tiny gear.',draft['summary']['caption'])
+        self.assertEqual(draft['items'][0]['bbox'],original['draft']['items'][0]['bbox'])
+        self.assertEqual(draft['items'][1]['text'],'MOSS TEST')
+        self.assertNotIn('cool blue',compiled)
+        with patch.object(server,'llm',return_value=answer) as model:
+            response = self.client.post('/api/layout/whole',json={'layout':editor})
+            self.assertEqual(response.status_code, 200)
+            prompt = json.loads(model.call_args.args[0][-1]['content'])
+            self.assertEqual(prompt['regions'][1]['current'],'One tiny gear.')
+        editor['scene']['useResult']=False
+        self.assertIn('One tiny brass gear.',server.compile_board(editor)[1])
+
+    def test_whole_rejects_invalid_response(self):
+        editor=example()
+        editor['scene']={'result':'Existing work.', 'useResult':True}
+        editor['cards'][1]['enabled']=False
+        rows=[{'id':'R1','caption':'A dancer.'},{'id':'R3','caption':'Sign.'}]
+        for invalid in [rows[:1],rows[:1]*2,rows+[rows[0]],rows[:1]+[dict(rows[1],id='R2')],
+                        rows[:1]+[dict(rows[1],bbox=[0,0,1,1])],rows[:1]+[dict(rows[1],caption='')]]:
+            with patch.object(server,'llm',return_value=json.dumps({'summary':'New','regions':invalid})):
+                response=self.client.post('/api/layout/whole',json={'layout':editor})
+                self.assertEqual(response.status_code,400)
+        with patch.object(server,'llm',return_value='{"summary":"incomplete'):
+            self.assertEqual(self.client.post('/api/layout/whole',json={'layout':editor}).status_code,400)
+
+    def test_whole_skips_images_and_uses_search_only_on_request(self):
+        editor=example()
+        editor['scene']={'search':True}
+        editor['cards'][0].update(asset='missing.jpg',skip=True,facts='old observation')
+        answer={'summary':'Indoors.', 'regions':[dict(id='R'+str(i),caption='Local detail.') for i in range(1,4)]}
+        with patch.object(server,'config',return_value={'base_url':'https://api.deepseek.com','model':'deepseek-flash'}), \
+                patch.object(server,'api_credentials',return_value=('https://api.deepseek.com','fake')), \
+                patch.object(server.requests,'post') as http:
+            http.return_value.ok=True
+            http.return_value.json.return_value={'choices':[{'message':{'content':json.dumps(answer)}}]}
+            response=self.client.post('/api/layout/whole',json={'layout':editor})
+            self.assertEqual(response.status_code,200,response.json)
+            req=http.call_args.kwargs['json']
+            self.assertIn('tools',req)
+            self.assertNotIn('missing.jpg',str(req))
+            self.assertNotIn('old observation',str(req))
+            self.assertNotIn('image_url',str(req))
+
+
+    def test_32_regions_one_completion(self):
+        editor = example()
+        editor['cards'] = [dict(editor['cards'][0], uid=str(i)) for i in range(32)]
+        editor['draft']['items'] = [editor['draft']['items'][0].copy() for _ in range(32)]
+        result = {'summary':'Indoor gathering.', 'regions':[
+            {'id':f'R{i}', 'caption':f'Dancer {i}.'} for i in range(32, 0, -1)]}
+        with patch.object(server, 'llm', return_value=json.dumps(result)) as model:
+            response = self.client.post('/api/layout/whole', json={'layout':editor})
+            self.assertEqual(response.status_code, 200, response.json)
+            self.assertEqual(model.call_count, 1)
+            self.assertEqual(response.json['captions']['R32'], 'Dancer 32.')
+
     def test_only_free_element(self):
         editor = example()
         editor['cards'][1].update(role='element', free=True)
