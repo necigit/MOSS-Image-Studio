@@ -985,3 +985,12 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
  #layoutPanel .whole-controls .queue-tools{display:flex;flex-wrap:wrap}
  #anchorPanel #resultText{font-size:16px}
 }
+
+.png-export,.png-export label{display:inline-flex;align-items:center;gap:6px}
+.png-export{gap:10px;flex-wrap:wrap}
+.png-export label{cursor:pointer;color:var(--text);font-size:13px;white-space:nowrap;min-height:32px}
+.png-export input[type=checkbox]{width:16px;height:16px;min-height:0;margin:0;accent-color:var(--cyan)}
+.png-export :is(button,a){font-size:13px;white-space:nowrap}
+#resultActions .png-export button{padding:4px 9px;min-height:32px}
+.png-export [hidden]{display:none!important}
+@media(max-width:480px){.png-export{gap:7px}.png-export label{font-size:12px}}

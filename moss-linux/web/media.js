@@ -3,6 +3,73 @@
   const {api, post} = window.mossApi;
   let view = 'workspace', imagePage = 1, worksPage = 1, scope = null, selected = null;
   let galleryVersion = 0, worksVersion = 0, modalVersion = 0;
+  // MOSS writes static RGB PNGs. Copy the encoded pixels verbatim, omitting
+  // ancillary metadata and any data following IEND. Never fall back to the original.
+  function cleanPng(buffer) {
+    const view = new DataView(buffer);
+    if (view.byteLength < 45 || view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a)
+      throw new Error('无法识别 PNG，未下载');
+    const chunks = [new Uint8Array(buffer, 0, 8)];
+    let pixels = false;
+    for (let offset = 8; offset + 12 <= view.byteLength;) {
+      const size = view.getUint32(offset);
+      const type = String.fromCharCode(...new Uint8Array(buffer, offset + 4, 4));
+      if (size > view.byteLength - offset - 12 || (offset === 8 && (type !== 'IHDR' || size !== 13))) break;
+      if (type === 'acTL') throw new Error('仅支持静态 PNG，未下载');
+      if (['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND'].includes(type))
+        chunks.push(new Uint8Array(buffer, offset, size + 12));
+      if (type === 'IDAT') pixels = true;
+      if (type === 'IEND') {
+        if (pixels && !size) return new Blob(chunks, {type: 'image/png'});
+        break;
+      }
+      offset += size + 12;
+    }
+    throw new Error('PNG 数据不完整，未下载');
+  }
+
+  const cleanKey = 'moss.cleanDownload';
+  const downloads = ['download', 'largeDownload'].map(element);
+  function syncDownloads(clean) {
+    for (const link of downloads) {
+      link.hidden = clean;
+      element(link.id + 'Clean').hidden = !clean;
+      element(link.id + 'Toggle').checked = clean;
+    }
+  }
+  for (const link of downloads) {
+    element(link.id + 'Toggle').onchange = event => {
+      const clean = event.target.checked;
+      syncDownloads(clean);
+      try { localStorage.setItem(cleanKey, clean ? '1' : '0'); } catch {}
+    };
+    const button = element(link.id + 'Clean');
+    button.onclick = async () => {
+      const url = link.getAttribute('href');
+      if (!url || button.disabled) return;
+      button.disabled = true;
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('读取图片失败，未下载');
+        const file = cleanPng(await response.arrayBuffer());
+        const save = document.createElement('a');
+        save.download = 'MOSS-clean.png';
+        save.href = URL.createObjectURL(file);
+        save.click();
+        setTimeout(() => URL.revokeObjectURL(save.href), 30000);
+      } catch (error) {
+        alert('清洗失败，已取消下载。' + error.message);
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+  try { syncDownloads(localStorage.getItem(cleanKey) === '1'); } catch { syncDownloads(false); }
+  window.addEventListener('storage', e => {
+    if (e.key === cleanKey) syncDownloads(e.newValue === '1');
+  });
+
+
   function message(text) { element('mediaStatus').textContent = text; }
   function pager(prefix, data) {
     element(prefix + 'PageLabel').textContent = `${data.page} / ${data.pages} 页 · ${data.total} ${prefix === 'gallery' ? '张' : '簇'}`;
@@ -153,10 +220,16 @@
   };
   element('imageLock').onclick = async () => {
     if (!selected) return;
-    const want = !selected.locked;
+    const item = selected, want = !item.locked;
     if (!want && !confirm('解锁后画作回到常规画廊，可被删除。确定解锁？')) return;
     try {
       await api('/api/gallery/' + selected.job + '/lock', {method: 'POST', body: JSON.stringify({lock: want})});
+      const preview = element('download');
+      if (preview.getAttribute('href')?.endsWith('/' + item.name)) {
+        const folder = want ? 'keeps' : 'renders';
+        preview.href = '/api/images/' + folder + '/' + item.name;
+        element('preview').src = preview.href;
+      }
       closeImage(); await refresh();
     } catch (error) { element('modalStatus').textContent = error.message; }
   };

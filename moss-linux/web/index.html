@@ -36,7 +36,7 @@ small{color:var(--muted)}
 <link rel="stylesheet" href="/static/studio.css?v=quick16">
 <link rel="stylesheet" href="/static/mobile-fixes.css?v=quick16">
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=quick16">
-<link rel="stylesheet" href="/static/modern.css?v=whole16a">
+<link rel="stylesheet" href="/static/modern.css?v=png17a">
 </head>
 <body data-view="workspace">
 <div class="glow glow-c"></div><div class="glow glow-m"></div>
@@ -117,7 +117,7 @@ small{color:var(--muted)}
 </div>
 <div class="controls">
 <div class="output">
-<div class="gen-head"><strong>画面预览</strong><button type="button" class="jump" id="toPrompt">改词 ↑</button><div id="resultActions" hidden><a id="download" download>下载原图</a></div></div>
+<div class="gen-head"><strong>画面预览</strong><button type="button" class="jump" id="toPrompt">改词 ↑</button><div id="resultActions" hidden><span class="png-export"><label title="仅清洗下载副本，图库原图保留生成参数"><input type="checkbox" id="downloadToggle">清洗元数据</label><a id="download" download>下载原图</a><button type="button" id="downloadClean" hidden>下载净图</button></span></div></div>
 <div class="preview-frame">
 <img id="preview" alt="生成结果，点击放大" hidden>
 <div class="preview-empty"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="7" width="40" height="34" rx="7"/><circle cx="32" cy="17" r="4"/><path d="M5 33 17 21 29 33 36 26 44 34"/></svg>生成后在这里预览</div>
@@ -139,7 +139,7 @@ small{color:var(--muted)}
 <div id="kbPickModal" hidden style="position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center"><div style="width:min(560px,92vw);max-height:72vh;display:flex;flex-direction:column;background:var(--dsw-specific-input-major,#1c1c22);border:1px solid var(--dsw-alias-border-l2,#444);border-radius:12px;box-shadow:0 12px 40px #000a;padding:14px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><b id="kbPickTitle">选取</b><button id="kbPickClose" type="button">✕</button></div><input id="kbPickSearch" placeholder="输入过滤…" style="margin-bottom:8px"><div id="kbPickList" style="overflow-y:auto;flex:1;min-height:0"></div></div></div><div id="kbList" class="kb-list"></div><div class="pagination"><button id="kbPrevious">上一页</button><span id="kbPageLabel"></span><button id="kbNext">下一页</button></div><div class="pagination kbJump"><label>跳至 <input id="kbJumpInput" type="number" min="1" placeholder="页码"> 页</label><button id="kbJumpGo">跳转</button></div><strong id="personCount" hidden></strong><div id="kbStatus" class="status"></div></section>
 <section id="cartPage" class="mediaPage" hidden><div class="mediaHeader"><h2>权重区</h2><span id="cartCount" class="muted">未加载条件</span><button id="loraInfoOpen">补全信息</button></div><p class="note">人物编号与画布联动，展开分组调整或移除。</p><div class="cart-bar"><label class="ck"><input id="termsEnabled" type="checkbox" checked>应用选中词条</label><label class="ck"><input id="includeWork" type="checkbox" checked>作品名</label><label class="ck"><input id="fullTags" type="checkbox">完整外观</label><button id="clearTerms">清空</button></div><div class="row"><input id="customTerm" placeholder="自定义词条，例如 cel shading"><button id="addTerm">＋ 加入</button></div><div class="row"><input id="customLora" list="loraList" placeholder="LoRA 名称或相对路径"><input id="loraStrength" type="number" min="-4" max="4" step="0.05" value="1" title="LoRA 强度" aria-label="LoRA 强度"><button id="addLora">＋ 加入</button></div><datalist id="loraList"></datalist><div id="cartList" class="cart-list"></div><button id="previewTerms">预览实际送模提示词</button><pre id="termsPreview" class="layoutCompiled"></pre><div id="termsStatus" class="status" aria-live="polite"></div></section>
 <section id="galleryPage" class="mediaPage" hidden><div class="mediaHeader"><h2 id="galleryScope">全部画作</h2><button id="allImages">全部画作</button></div><p class="note">每页 12 张缩略图，点击查看大图与编辑操作。</p><div id="gallery" class="galleryGrid"></div><p id="galleryEmpty" hidden>这里还没有画作。</p><div class="pagination"><button id="galleryPrevious">上一页</button><span id="galleryPageLabel"></span><button id="galleryNext">下一页</button></div></section>
-<dialog id="imageModal" class="imageModal" aria-label="画作大图"><div class="imageModalHeader"><span>画作预览</span><button id="closeImage" class="closeImage" aria-label="关闭大图">❌</button></div><img id="largeImage" class="largeImage" alt="画作大图"><div class="mediaActions"><button id="imageEdit">载入参数编辑</button><a id="largeDownload" download>下载原图</a><button id="imageLock">🔒 锁定</button><button id="imageDelete">删除画作</button></div><details><summary>提示词（本体，不含质量词/触发词/包装词）</summary><div class="mediaActions"><button id="copyPrompt">📋 复制提示词</button></div><pre id="imageParameters" class="imageParameters"></pre></details><div id="modalStatus" class="status"></div></dialog>
+<dialog id="imageModal" class="imageModal" aria-label="画作大图"><div class="imageModalHeader"><span>画作预览</span><button id="closeImage" class="closeImage" aria-label="关闭大图">❌</button></div><img id="largeImage" class="largeImage" alt="画作大图"><div class="mediaActions"><button id="imageEdit">载入参数编辑</button><span class="png-export"><label title="仅清洗下载副本，图库原图保留生成参数"><input type="checkbox" id="largeDownloadToggle">清洗元数据</label><a id="largeDownload" download>下载原图</a><button type="button" id="largeDownloadClean" hidden>下载净图</button></span><button id="imageLock">🔒 锁定</button><button id="imageDelete">删除画作</button></div><details><summary>提示词（本体，不含质量词/触发词/包装词）</summary><div class="mediaActions"><button id="copyPrompt">📋 复制提示词</button></div><pre id="imageParameters" class="imageParameters"></pre></details><div id="modalStatus" class="status"></div></dialog>
 <dialog id="loraInfo" aria-labelledby="loraInfoTitle">
 <div class="local-head"><strong id="loraInfoTitle">LoRA · 本地信息</strong><button id="loraInfoClose">关闭</button></div>
 <p class="note">仅读取本地文件。已有 TXT 优先，缺失时使用元数据中的明确触发词。</p>
@@ -152,5 +152,5 @@ small{color:var(--muted)}
 <script src="/static/layout.js?v=whole16a"></script>
 <script src="/static/studio.js?v=whole16a"></script>
 <script src="/static/app.js?v=canvas16a"></script>
-<script src="/static/media.js?v=quick16"></script>
+<script src="/static/media.js?v=png17a"></script>
 </body></html>
