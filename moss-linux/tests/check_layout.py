@@ -37,6 +37,14 @@ class LayoutChecks(unittest.TestCase):
         stub.start()
         self.addCleanup(stub.stop)
 
+    def test_shared_pose_rules(self):
+        for mode in ('custom', 'edit'):
+            messages = server._stream_expand_messages(mode, 'Two performers', 'change the light', [], '', 'ink')
+            self.assertEqual(messages[0]['content'].count(server._POSE_AND_DENSITY), 1)
+        with patch.object(server, 'llm', return_value='{"facts":"a hat"}') as model:
+            self.client.post('/api/layout/whole', json={'layout':example()})
+            self.assertEqual(model.call_args.args[0][0]['content'].count(server._POSE_AND_DENSITY), 1)
+
     def test_small_element_and_final_prompt(self):
         editor = example()
         editor['scene'] = {'relation': 'The dancer holds the gear.'}

@@ -1,0 +1,317 @@
+(() => {
+  const $=id=>document.getElementById(id), {api,post}=window.mossApi;
+  const endpoint='/api/albums';
+  const busy=new Set(['starting','planning','expanding','encoding','waiting','rendering']);
+  let mode='all', current=null, filter='all', page=1, timer, serial=0, editing=null, source=null, sending=false;
+  function node(tag, text, cls) {
+    const el=document.createElement(tag); el.textContent=text;
+    if(cls) el.className=cls;
+    return el;
+  }
+  function button(label,action) {
+    const el=node('button',label);el.type='button';el.onclick=action;return el;
+  }
+  function cover(id) {
+    if(!id) return node('span','✧','empty-cover');
+    const image=document.createElement('img');
+    image.alt='';image.loading='lazy';image.src='/api/gallery/'+id+'/thumbnail';
+    return image;
+  }
+  function report(err) {
+    $('albumError').textContent=err.message||String(err);
+  }
+  function setMode(next) {
+    clearTimeout(timer);serial++;mode=next;
+    $('albumError').textContent='';
+    $('galleryOriginal').hidden=mode!=='all';
+    $('albumDetail').hidden=mode!=='detail';
+    $('albumShelf').hidden=mode!=='shelf';
+    $('albumAll').setAttribute('aria-pressed',String(mode==='all'));
+    $('albumHome').setAttribute('aria-pressed',String(mode!=='all'));
+  }
+  function again(fn) {
+    clearTimeout(timer);
+    if(!$('galleryPage').hidden)timer=setTimeout(fn,2500);
+  }
+  async function shelf() {
+    if($('galleryPage').hidden)return;
+    setMode('shelf');current=null;
+    const token=serial;
+    try{
+      const {items}=await api(endpoint);
+      if(serial!==token)return;
+      const list=$('albumShelf');list.replaceChildren();
+      if(!items.length)list.append(node('p','新建一个主题，设定固定条件，让每张画面换个动作和镜头。'));
+      for(const a of items) {
+        const card=button('',()=>open(a.id));
+        card.append(cover(a.cover),node('strong',a.name),node('span',a.count+' 张 · '+a.pixels+'M · '+(a.ratio==='auto'?'自动构图':a.ratio)));
+        if(a.batch && a.batch.status!=='finished')card.append(node('small',a.batch.message));
+        list.append(card);
+      }
+      if(items.some(a=>busy.has(a.batch?.status)))again(shelf);
+    }catch(e){report(e);}
+  }
+  async function open(id) {
+    setMode('detail');current=null;filter='all';page=1;
+    $('albumDetail').hidden=true;
+    noteLinks.clear();$('albumNote').value='';$('albumAmount').value=5;$('albumLog').open=false;
+    await refresh(id,true);
+  }
+  async function refresh(id=current?.id,init=false) {
+    if(!id||mode!=='detail'||$('galleryPage').hidden)return;
+    if(sending){again(()=>refresh(id,init));return;}
+    const token=++serial;
+    try {
+      const a=await api(endpoint+'/'+id);
+      if(token!==serial)return;
+      $('albumError').textContent='';
+      show(a,init);
+    }catch(e){if(token===serial){report(e);again(()=>refresh(id,init));}}
+  }
+  function show(a,init=false) {
+    if(mode!=='detail')return;
+    current=a;$('albumDetail').hidden=false;
+    const b=a.batch, active=busy.has(b?.status), held=active||['paused','ready'].includes(b?.status);
+    $('albumName').textContent=a.name;
+    $('albumCount').textContent=a.count+' 张 · '+a.pixels+'M · '+(a.ratio==='auto'?'自动构图':a.ratio);
+    $('albumBrief').textContent=a.fixed;
+    $('albumBatch').hidden=held;
+    if (b && held) $('albumLog').open=b.status==='ready'||$('albumLog').open;
+    $('albumEdit').disabled=held;
+    if(init || $('batchLinks').dataset.frozen!==String(held)) {
+      $('batchLinks').dataset.frozen=String(held);
+      linkBar('batchLinks',held?a.settings.terms:null);
+    }
+    if(init){
+      $('albumPixels').value=a.pixels;$('albumRatio').value=a.ratio;
+      if(b)$('albumAmount').value=b.count;
+    }
+    $('albumProgress').hidden=!b;
+    if(b) {
+      $('albumState').textContent=b.done+'/'+b.count+' · '+b.message+(b.failed?' · '+b.failed+' 张失败':'');
+      $('albumMeter').max=b.count;$('albumMeter').value=b.done+b.failed;
+      $('albumPause').hidden=!active;
+      $('albumResume').hidden=!held||active;
+      $('albumResume').textContent=b.status==='ready'?'按计划生成':'继续';
+      $('albumCancel').hidden=!held;
+      $('albumRetry').hidden=!b.failed||held||b.status!=='finished';
+      const u=b.usage, hit=u.prompt_cache_hit_tokens, miss=u.prompt_cache_miss_tokens;
+      $('albumUsage').textContent=(u.calls||0)+' 次请求'+(hit+miss>0?' · 输入缓存命中 '+Math.round(100*hit/(hit+miss))+'%':'');
+      const list=$('albumShots');list.replaceChildren();
+      if(b.note)list.append(node('li','本轮要求 · '+b.note,'batch-note'));
+      for(const r of b.rows)list.append(node('li',r.ratio+' · '+r.idea+' · '+({pending:r.encoded?'已编码':'待处理',encoding:'TE 编码',rendering:'DiT 渲染',complete:'已完成',failed:r.error||'失败'})[r.status]));
+    }
+    renderImages();
+    if(active)again(()=>refresh());
+  }
+  function renderImages() {
+    const a=current;
+    const ids=new Set((a.batch?.rows||[]).map(r=>r.job));
+    const pics=a.pictures.filter(id=>filter==='last'?ids.has(id):filter==='stars'?a.stars.includes(id):true);
+    for(const b of $('albumFilters').querySelectorAll('button'))b.setAttribute('aria-pressed',String(filter===b.dataset.show));
+    const grid=$('albumPictures');
+    const pages=Math.max(1,Math.ceil(pics.length/12));
+    page=Math.min(page,pages);
+    const signature=JSON.stringify([a.id,page,filter,pages,pics.slice(12*(page-1),12*page),a.stars]);
+    if(grid.dataset.signature===signature)return;
+    grid.dataset.signature=signature;grid.replaceChildren();
+    if(!pics.length)grid.append(node('p',filter==='all'?'尚无作品，可以预览构图计划或从画廊加入图片。':'这里还没有作品。'));
+    for(const id of pics.slice(12*(page-1),12*page)){
+      const card=node('article','','album-picture');
+      const image=button('',()=>window.mossMedia.openImage(id).catch(report));
+      image.className='thumbnailButton';image.setAttribute('aria-label','查看大图');image.append(cover(id));
+      const actions=node('div','','album-row');
+      const star=button(a.stars.includes(id)?'★ 收藏中':'☆ 收藏',()=>act('star',{job:id}));
+      const more=button('移出',()=>{if(confirm('只移出画册，保留原图？'))act('remove',{job:id});});
+      actions.append(star,more);card.append(image,actions);grid.append(card);
+    }
+    const pager=$('albumPages');pager.replaceChildren();
+    if(pages>1){
+      if(page>1)pager.append(button('上一页',()=>{page--;renderImages();}));
+      pager.append(node('span',page+' / '+pages));
+      if(page<pages)pager.append(button('下一页',()=>{page++;renderImages();}));
+    }
+  }
+  async function act(op,extra={}) {
+    if(sending||!current)return;
+    const token=++serial;
+    sending=true;clearTimeout(timer);$('albumError').textContent='';
+    try{
+      const a=await post(endpoint+'/'+current.id,{op,...extra});
+      if(token!==serial)return;
+      if(['start','plan'].includes(op)){noteLinks.clear();$('albumNote').value='';filter='last';page=1;}
+      show(a);
+    }catch(e){if(token===serial){report(e);if(busy.has(current.batch?.status))again(()=>refresh());}}
+    finally{sending=false;}
+  }
+  function options(a) {
+    const {name,fixed,vary,optional,pixels,ratio,reference}=a;
+    return {name,fixed,vary,optional,pixels,ratio,reference};
+  }
+  const noteLinks=new Map();
+  $('albumNote').oninput=()=>{
+    const refs=new Set(Array.from($('albumNote').value.matchAll(/@(\d{1,2})(?!\d)/g),m=>Number(m[1])));
+    for(const n of noteLinks.keys())if(!refs.has(n))noteLinks.delete(n);
+    for(const p of window.mossStudio.cast())if(refs.has(p.slot)&&!noteLinks.has(p.slot))noteLinks.set(p.slot,p.key);
+  };
+  function start(op) {
+    if(!current)return;
+    const count=Number($('albumAmount').value);
+    if(!Number.isInteger(count)||count<1||count>20)return report(new Error('张数须为 1–20 的整数'));
+    for(const [slot,key] of noteLinks)if(!window.mossStudio.cast().some(p=>p.active&&p.slot===slot&&p.key===key))
+      return report(new Error('本轮要求中的人物已变更，请删除旧编号后重新选择'));
+    if(changedCast(current))return report(new Error('人物编号已变更，请打开主题条件核对并保存'));
+    act(op,{...options(current),settings:linkedSettings(current.settings),note:$('albumNote').value,count,pixels:$('albumPixels').value,ratio:$('albumRatio').value});
+  }
+  function settings() {
+    const result={terms:window.mossStudio.snapshot(),slg:$('slg').checked};
+    for(const field of ['steps','cfg','shift'])result[field]=Number($(field).value);
+    for(const field of ['negative','sampler','scheduler'])result[field]=$(field)?.value||'';
+    return result;
+  }
+  function settingsInfo() {
+    const s=$('themeSettings').checked?settings():editing?.settings||source?.case||{};
+    const items=(s.terms?.items||[]).filter(i=>!['lora','character'].includes(i.kind));
+    $('themeSettingsInfo').textContent=(items.length?items.map(t=>t.key).join(' · '):'未选词条')+' · '+(s.steps||50)+' 步（加速优先）';
+  }
+  function linkedSettings(base) {
+    const current=window.mossStudio.snapshot(), terms=base?.terms||{};
+    const shared=i=>i.kind==='lora'||i.kind==='character';
+    const items=[...(terms.items||[]).filter(i=>!shared(i)),...current.items.filter(shared)];
+    return {...base,terms:{...terms,enabled:current.enabled,include_work:current.include_work,full_tags:current.full_tags,items}};
+  }
+  let themeTarget='themeFixed';
+  for(const id of ['themeFixed','themeVary','themeOptional','themeReference'])
+    $(id).addEventListener('focus',()=>{themeTarget=id;});
+  function linkBar(id, frozen=null) {
+    const bar=$(id), terms=frozen||window.mossStudio.snapshot();
+    const sorted=terms.items.slice().sort((a,b)=>a.slot-b.slot);
+    const cast=frozen ? sorted.filter(i=>i.kind==='character'&&i.weight&&terms.enabled).map(i=>({
+      slot:i.slot,title:String(i.slot).padStart(2,'0')+' · '+(i.name||i.key)
+    })) : window.mossStudio.cast().filter(p=>p.active);
+    const models=sorted.filter(i=>i.kind==='lora');
+    bar.replaceChildren(node('small',frozen?'本批已固定':'跟随权重区 · LoRA '+models.length+'/3'));
+    for(const i of models){
+      const name=i.key.split('/').pop().replace(/\.safetensors$/i,'');
+      const tag=node('span','L'+(i.slot||'?')+' '+name+' ×'+i.weight);
+      tag.title=i.key;bar.append(tag);
+    }
+    if(!frozen&&id==='batchLinks')bar.append(button('权重区',()=>$('cartEntry').click()));
+    if(!frozen&&id==='batchLinks')bar.append(button('知识库',()=>$('kbEntry').click()));
+    if(!cast.length)return;
+    const line=node('div','','cast-chips');
+    for(const p of cast){
+      const alias='@'+String(p.slot).padStart(2,'0');
+      const label='@'+p.title;
+      if(frozen){line.append(node('span',label));continue;}
+      const b=button(label,()=>{
+        const field=$(id==='themeLinks'?themeTarget:'albumNote');
+        field.setRangeText(alias,field.selectionStart,field.selectionEnd,'end');
+        field.focus();field.dispatchEvent(new Event('input'));
+      });
+      b.title=label;line.append(b);
+    }
+    bar.append(line);
+  }
+  function changedCast(a) {
+    const old=a?.settings?.terms?.items||[], active=window.mossStudio.cast();
+    const fixed=[a?.fixed,a?.vary,a?.optional,a?.reference].join(' ');
+    return old.some(i=>i.kind==='character'&&[...fixed.matchAll(/@(\d{1,2})(?!\d)/g)]
+      .some(m=>Number(m[1])===i.slot) && !active.some(p=>p.active&&p.slot===i.slot&&p.key===i.key));
+  }
+  function edit(a=null,item=null) {
+    editing=a;source=item;
+    $('albumHeading').textContent=item?'以这张为方向':a?'主题条件':'新建主题';
+    $('themeName').value=a?.name||'';
+    $('themeFixed').value=a?.fixed||(item?'保持参考描述中的主体身份、服装和画风':'');
+    $('themeVary').value=a?.vary??'每张变化动作、姿势、互动、景别与镜头角度';
+    $('themeOptional').value=a?.optional||'';
+    $('themeReference').value=a?.reference||item?.case.prompt_pure||item?.case.prompt||'';
+    $('themeSettings').checked=!a&&!item;
+    $('albumSources').open=!!item;
+    $('branchChoices').hidden=!item;
+    for(const box of $('branchChoices').querySelectorAll('input'))box.checked=['人物与服饰','光影与画风'].includes(box.value);
+    $('themeError').textContent='';
+    themeTarget='themeFixed';
+    linkBar('themeLinks');
+    if(changedCast(a))$('themeError').textContent='人物编号已变更，保存后将采用上方人物';
+    settingsInfo();$('albumForm').showModal();
+  }
+  $('themeSettings').onchange=settingsInfo;
+  $('branchChoices').onchange=()=>{
+    const choices=[...$('branchChoices').querySelectorAll('input')];
+    const fields=checked=>choices.filter(b=>b.checked===checked).map(b=>b.value).join('、');
+    $('themeFixed').value='保持参考描述中的'+(fields(true)||'主题');
+    $('themeVary').value=fields(false)?'变化'+fields(false):'微调局部细节';
+  };
+  $('albumImport').onclick=()=>{
+    const l=window.mossLayout.snapshot();
+    const parts=[l.scene,...l.cards];
+    const captions=[l.draft.summary,...l.draft.items].map((item,i)=>parts[i]?.enabled===false?'':(l.scene?.useResult&&parts[i]?.result)||item.caption);
+    $('themeReference').value=(l.enabled?captions.filter(Boolean).join('\n'):$('prompt').value).slice(0,8000);
+  };
+  $('albumFacts').onclick=()=>{
+    const l=window.mossLayout.snapshot();
+    const facts=[l.scene,...l.cards].filter(c=>c?.enabled!==false&&!c.skip&&c.facts).map(c=>(c.name||'整体画面')+' · '+c.facts);
+    if(!facts.length){$('themeError').textContent='当前画布还没有可用的识图结果';return;}
+    $('themeError').textContent='';
+    $('themeReference').value=facts.join('\n').slice(0,8000);
+  };
+  $('themeEditor').onsubmit=async e=>{
+    e.preventDefault();
+    const a=editing,item=source;
+    const body={op:'save',name:$('themeName').value,fixed:$('themeFixed').value,vary:$('themeVary').value,
+      optional:$('themeOptional').value,reference:$('themeReference').value,
+      pixels:a?.pixels||String(Number($('pixelBudget').value)/1048576),ratio:a?.ratio||'auto'};
+    if($('themeSettings').checked)body.settings=settings();
+    else if(item)body.settings=Object.fromEntries(['negative','steps','shift','cfg','terms','sampler','scheduler','slg'].map(k=>[k,item.case[k]]));
+    if(!body.settings && !a)body.settings={steps:50,cfg:3,shift:5,slg:true,terms:{items:[]}};
+    body.settings=linkedSettings(body.settings||a?.settings||{});
+    if(changedCast(a)&&!confirm('原人物编号已变更，确认使用当前权重区的人物重新绑定？'))return;
+    if(body.settings.terms.items.length>64){
+      $('themeError').textContent='权重区总数超过 64 项，请先移除部分词条';return;
+    }
+    $('themeSave').disabled=true;
+    try{
+      const saved=await post(endpoint+(a?'/'+a.id:''),body);
+      if(item)await post(endpoint+'/'+saved.id,{op:'add',job:item.job});
+      $('albumForm').close();
+      if($('galleryPage').hidden)await window.mossMedia.showGallery();
+      await open(saved.id);
+    }catch(error){$('themeError').textContent=error.message;}
+    finally{$('themeSave').disabled=false;}
+  };
+  $('albumClose').onclick=()=>$('albumForm').close();
+  $('albumNew').onclick=()=>edit();
+  $('albumEdit').onclick=()=>edit(current);
+  $('albumAll').onclick=()=>window.mossMedia.showGallery().catch(report);
+  $('albumHome').onclick=shelf;
+  $('albumStart').onclick=()=>start('start');
+  $('albumPlan').onclick=()=>start('plan');
+  $('albumPause').onclick=()=>act('pause');
+  $('albumResume').onclick=()=>act('resume');
+  $('albumRetry').onclick=()=>act('retry');
+  $('albumCancel').onclick=()=>{if(confirm('取消剩余任务？已生成的作品会保留。'))act('cancel');};
+  $('albumFilters').onclick=e=>{if(e.target.dataset.show){filter=e.target.dataset.show;page=1;renderImages();}};
+  $('collectClose').onclick=()=>$('albumCollect').close();
+  async function collect(item){
+    const dialog=$('albumCollect'), list=$('collectList');
+    list.replaceChildren();dialog.showModal();
+    try{
+      const {items}=await api(endpoint);
+      list.append(button('＋ 以这张为方向，新建主题',()=>{
+        dialog.close();$('imageModal').close();edit(null,item);
+      }));
+      for(const a of items)list.append(button(a.name,async()=>{
+        try{await post(endpoint+'/'+a.id,{op:'add',job:item.job});dialog.close();$('modalStatus').textContent='已加入 '+a.name;refresh();}
+        catch(e){list.prepend(node('p',e.message));}
+      }));
+    }catch(e){list.append(node('p',e.message));}
+  }
+  window.mossAlbums={collect,reset:()=>setMode('all'),update:()=>{
+    if(mode==='all')return false;
+    if(mode==='shelf')shelf();
+    else { $('batchLinks').removeAttribute('data-frozen'); refresh(); }
+    return true;
+  }};
+})();

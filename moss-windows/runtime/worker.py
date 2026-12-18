@@ -29,12 +29,13 @@ def progress(stage, **values):
 
 def encode(case, output, clip=None, negative_cache=None):
     import comfy.model_management as mm
+    gpu_batch = bool(case.get('album') and case.get('te_gpu_encode', True) and not os.getenv('MOSS_CPU'))
     if clip is None:
         progress('loading_text')
         # 常驻 RAM（不占显存）；每次编码 staging 上卡、编完退回——微基准：CPU 编码 41.8s → GPU 2.5s
-        clip = load_text(case['models']['te'], 'cpu')
+        clip = load_text(case['models']['te'], 'default' if gpu_batch else 'cpu')
     staged = False
-    if case.get('te_gpu_encode', True) and not os.getenv('MOSS_CPU'):
+    if not gpu_batch and case.get('te_gpu_encode', True) and not os.getenv('MOSS_CPU'):
         try:
             mm.load_models_gpu([clip])   # PCIe 秒级上卡
             staged = True
@@ -48,6 +49,9 @@ def encode(case, output, clip=None, negative_cache=None):
             raise ValueError('Prompt reaches the 4096-token limit; shorten it before encoding')
         progress('encoding')
         positive = clip.encode_from_tokens_scheduled(positive_tokens)
+        if case.get('album'):
+            progress('te_batch', te_device=str(clip.patcher.load_device), te_pid=os.getpid(),
+                     te_gpu_mib=round(torch.cuda.memory_allocated()/1048576) if gpu_batch else 0)
         if negative_cache is not None and case['negative'] in negative_cache:
             negative = negative_cache[case['negative']]
         else:
@@ -161,7 +165,8 @@ def render(case, conditioning, output, cache=None):
         key = (case['models']['dit'], case['models'].get('accel_lora'),
                case.get('accel'), case['shift'], case.get('slg', True),
                tuple(map(tuple, case.get('loras') or [])))
-        if cache.get('key') != key or cache.get('model') is None:
+        reused = cache.get('key') == key and cache.get('model') is not None
+        if not reused:
             progress('dit_reloading')
             cache['model'] = None
             cache['vae'] = None
@@ -172,6 +177,7 @@ def render(case, conditioning, output, cache=None):
             cache['model'] = build_model(case)
             cache['key'] = key
         model = cache['model']
+        progress('dit_ready',dit_pid=os.getpid(),dit_reused=reused)
     else:
         model = build_model(case)
     saved = torch.load(conditioning, map_location='cpu', weights_only=True)

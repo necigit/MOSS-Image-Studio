@@ -36,7 +36,7 @@ small{color:var(--muted)}
 <link rel="stylesheet" href="/static/studio.css?v=quick16">
 <link rel="stylesheet" href="/static/mobile-fixes.css?v=quick16">
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=quick16">
-<link rel="stylesheet" href="/static/modern.css?v=png17a">
+<link rel="stylesheet" href="/static/modern.css?v=links18a">
 </head>
 <body data-view="workspace">
 <div class="glow glow-c"></div><div class="glow glow-m"></div>
@@ -138,8 +138,60 @@ small{color:var(--muted)}
 <dialog id="kbFamilyPop" class="kb-fam-dialog" aria-labelledby="kbFamilyTitle"><div class="family-dialog-head"><div><h2 id="kbFamilyTitle">选择作品系列</h2><span id="kbFamilyCount" class="muted"></span></div><button id="kbFamilyClose" type="button" aria-label="关闭作品系列选择">×</button></div><input id="kbFamilyQ" type="search" aria-label="搜索作品系列" placeholder="搜索中文或英文作品/系列名…" autocomplete="off" spellcheck="false"><div id="kbFamilyList" class="kb-fam-list"></div><p class="muted">点击系列按系列精确过滤；选「全部作品系列」清除限制。</p></dialog>
 <div id="kbPickModal" hidden style="position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center"><div style="width:min(560px,92vw);max-height:72vh;display:flex;flex-direction:column;background:var(--dsw-specific-input-major,#1c1c22);border:1px solid var(--dsw-alias-border-l2,#444);border-radius:12px;box-shadow:0 12px 40px #000a;padding:14px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><b id="kbPickTitle">选取</b><button id="kbPickClose" type="button">✕</button></div><input id="kbPickSearch" placeholder="输入过滤…" style="margin-bottom:8px"><div id="kbPickList" style="overflow-y:auto;flex:1;min-height:0"></div></div></div><div id="kbList" class="kb-list"></div><div class="pagination"><button id="kbPrevious">上一页</button><span id="kbPageLabel"></span><button id="kbNext">下一页</button></div><div class="pagination kbJump"><label>跳至 <input id="kbJumpInput" type="number" min="1" placeholder="页码"> 页</label><button id="kbJumpGo">跳转</button></div><strong id="personCount" hidden></strong><div id="kbStatus" class="status"></div></section>
 <section id="cartPage" class="mediaPage" hidden><div class="mediaHeader"><h2>权重区</h2><span id="cartCount" class="muted">未加载条件</span><button id="loraInfoOpen">补全信息</button></div><p class="note">人物编号与画布联动，展开分组调整或移除。</p><div class="cart-bar"><label class="ck"><input id="termsEnabled" type="checkbox" checked>应用选中词条</label><label class="ck"><input id="includeWork" type="checkbox" checked>作品名</label><label class="ck"><input id="fullTags" type="checkbox">完整外观</label><button id="clearTerms">清空</button></div><div class="row"><input id="customTerm" placeholder="自定义词条，例如 cel shading"><button id="addTerm">＋ 加入</button></div><div class="row"><input id="customLora" list="loraList" placeholder="LoRA 名称或相对路径"><input id="loraStrength" type="number" min="-4" max="4" step="0.05" value="1" title="LoRA 强度" aria-label="LoRA 强度"><button id="addLora">＋ 加入</button></div><datalist id="loraList"></datalist><div id="cartList" class="cart-list"></div><button id="previewTerms">预览实际送模提示词</button><pre id="termsPreview" class="layoutCompiled"></pre><div id="termsStatus" class="status" aria-live="polite"></div></section>
-<section id="galleryPage" class="mediaPage" hidden><div class="mediaHeader"><h2 id="galleryScope">全部画作</h2><button id="allImages">全部画作</button></div><p class="note">每页 12 张缩略图，点击查看大图与编辑操作。</p><div id="gallery" class="galleryGrid"></div><p id="galleryEmpty" hidden>这里还没有画作。</p><div class="pagination"><button id="galleryPrevious">上一页</button><span id="galleryPageLabel"></span><button id="galleryNext">下一页</button></div></section>
-<dialog id="imageModal" class="imageModal" aria-label="画作大图"><div class="imageModalHeader"><span>画作预览</span><button id="closeImage" class="closeImage" aria-label="关闭大图">❌</button></div><img id="largeImage" class="largeImage" alt="画作大图"><div class="mediaActions"><button id="imageEdit">载入参数编辑</button><span class="png-export"><label title="仅清洗下载副本，图库原图保留生成参数"><input type="checkbox" id="largeDownloadToggle">清洗元数据</label><a id="largeDownload" download>下载原图</a><button type="button" id="largeDownloadClean" hidden>下载净图</button></span><button id="imageLock">🔒 锁定</button><button id="imageDelete">删除画作</button></div><details><summary>提示词（本体，不含质量词/触发词/包装词）</summary><div class="mediaActions"><button id="copyPrompt">📋 复制提示词</button></div><pre id="imageParameters" class="imageParameters"></pre></details><div id="modalStatus" class="status"></div></dialog>
+<section id="galleryPage" class="mediaPage" hidden><div id="albumHub">
+ <div class="album-bar">
+  <button id="albumAll" aria-pressed="true">全部画作</button>
+  <button id="albumHome" aria-pressed="false">主题画册</button>
+  <button id="albumNew" class="primary">＋ 新建主题</button>
+ </div>
+ <div id="albumShelf" hidden></div>
+ <div id="albumDetail" hidden>
+  <div class="album-title"><strong id="albumName"></strong><span id="albumCount"></span><button id="albumEdit">主题条件</button></div>
+  <div id="albumBrief"></div>
+  <div id="batchLinks" class="theme-links"></div>
+  <div id="albumBatch">
+   <input id="albumNote" maxlength="2000" aria-label="本轮补充要求" placeholder="本轮要求，如 @01 向 @02 挥手">
+   <div class="album-row">
+    <select id="albumPixels" aria-label="像素档位"><option value="1">1M</option><option value="2">2M</option><option value="4">4M</option></select>
+    <select id="albumRatio" aria-label="比例"><option value="auto">自动构图</option><option>1:1</option><option>16:9</option><option>4:3</option><option>3:4</option><option>9:16</option></select>
+    <label>张数 <input type="number" id="albumAmount" value="5" min="1" max="20" step="1"></label>
+    <button id="albumPlan">预览计划</button><button id="albumStart" class="primary">开始抽卡</button>
+   </div>
+   <small>预览会调用一次扩写接口。开始抽卡后，服务器将分组扩写并逐张生图。</small>
+  </div>
+  <div id="albumProgress" hidden>
+   <div class="album-row"><strong id="albumState" role="status"></strong><button id="albumPause">暂停</button><button id="albumResume" class="primary">继续</button><button id="albumRetry">重试失败项</button><button id="albumCancel">取消剩余</button></div>
+   <progress id="albumMeter" max="1" value="0"></progress>
+   <details id="albumLog"><summary>构图与队列 <span id="albumUsage"></span></summary><ol id="albumShots"></ol></details>
+  </div>
+  <div class="album-row" id="albumFilters"><button data-show="all">全部</button><button data-show="stars">★ 收藏</button><button data-show="last">最近一批</button></div>
+  <div id="albumPictures" class="galleryGrid"></div><div id="albumPages" class="pagination"></div>
+ </div>
+ <div id="albumError" role="alert"></div>
+</div>
+<dialog id="albumForm" aria-label="主题条件">
+ <form id="themeEditor">
+  <div class="album-title"><strong id="albumHeading">新建主题</strong><button type="button" id="albumClose" aria-label="关闭">✕</button></div>
+  <label>主题名称<input id="themeName" required maxlength="60" placeholder="夏日海岸旅行"></label>
+  <div id="branchChoices" class="album-row" hidden>沿用<label><input type="checkbox" value="人物与服饰">人物与服饰</label><label><input type="checkbox" value="光影与画风">光影与画风</label><label><input type="checkbox" value="动作姿势">动作姿势</label><label><input type="checkbox" value="镜头构图">镜头构图</label></div>
+  <div id="themeLinks" class="theme-links"></div>
+  <label>必须保留<textarea id="themeFixed" required maxlength="4000" rows="3" placeholder="如 @01 穿黄外套，@02 背绿色挎包"></textarea></label>
+  <label>自由变化<textarea id="themeVary" maxlength="2000" rows="2" placeholder="动作、姿态、互动、景别与镜头"></textarea></label>
+  <label>可选元素<textarea id="themeOptional" maxlength="2000" rows="2" placeholder="海鸥、汽水、遮阳伞，按场景选用"></textarea></label>
+  <details id="albumSources"><summary>参考与生成设置</summary>
+   <div class="album-row"><button type="button" id="albumImport">带入当前画面描述</button><button type="button" id="albumFacts">带入画布识图结果</button></div>
+   <textarea id="themeReference" rows="3" maxlength="8000" aria-label="参考描述" placeholder="可选，只传文字，不发送原图"></textarea>
+   <label><input type="checkbox" id="themeSettings">采用当前画风、词条和采样参数</label>
+   <small id="themeSettingsInfo"></small>
+  </details>
+  <small>主题条件和参考描述会发送到已配置的扩写接口。底模和加速开关按批次开始时的设置固定。</small>
+  <div id="themeError" role="alert"></div>
+  <button type="submit" class="primary" id="themeSave">保存主题</button>
+ </form>
+</dialog>
+<dialog id="albumCollect" aria-label="加入主题画册"><div class="album-title"><strong>加入主题画册</strong><button id="collectClose">✕</button></div><div id="collectList"></div><small>引用原图，删除原图会同时移除画册引用。</small></dialog>
+<div id="galleryOriginal"><div class="mediaHeader"><h2 id="galleryScope">全部画作</h2><button id="allImages">全部画作</button></div><p class="note">每页 12 张缩略图，点击查看大图与编辑操作。</p><div id="gallery" class="galleryGrid"></div><p id="galleryEmpty" hidden>这里还没有画作。</p><div class="pagination"><button id="galleryPrevious">上一页</button><span id="galleryPageLabel"></span><button id="galleryNext">下一页</button></div></div></section>
+<dialog id="imageModal" class="imageModal" aria-label="画作大图"><div class="imageModalHeader"><span>画作预览</span><button id="closeImage" class="closeImage" aria-label="关闭大图">❌</button></div><img id="largeImage" class="largeImage" alt="画作大图"><div class="mediaActions"><button id="imageEdit">载入参数编辑</button><span class="png-export"><label title="仅清洗下载副本，图库原图保留生成参数"><input type="checkbox" id="largeDownloadToggle">清洗元数据</label><a id="largeDownload" download>下载原图</a><button type="button" id="largeDownloadClean" hidden>下载净图</button></span><button id="imageCollect">加入画册</button><button id="imageLock">🔒 锁定</button><button id="imageDelete">删除画作</button></div><details><summary>提示词（本体，不含质量词/触发词/包装词）</summary><div class="mediaActions"><button id="copyPrompt">📋 复制提示词</button></div><pre id="imageParameters" class="imageParameters"></pre></details><div id="modalStatus" class="status"></div></dialog>
 <dialog id="loraInfo" aria-labelledby="loraInfoTitle">
 <div class="local-head"><strong id="loraInfoTitle">LoRA · 本地信息</strong><button id="loraInfoClose">关闭</button></div>
 <p class="note">仅读取本地文件。已有 TXT 优先，缺失时使用元数据中的明确触发词。</p>
@@ -150,7 +202,8 @@ small{color:var(--muted)}
 <dialog id="dialog"><h3>DeepSeek · API 扩写</h3><p class="note">扩写和区域共用接口，密钥仅存服务端。</p><button id="deepseekPreset">使用 DeepSeek 预设</button><label class="field" for="baseUrl">API 地址 · 兼容 OpenAI</label><input id="baseUrl" type="url" placeholder="https://api.deepseek.com/v1"><label class="field" for="key">DeepSeek API key</label><input id="key" type="password" autocomplete="off" placeholder="填写 DeepSeek API key"><div class="row"><button id="fetchModels">验证 key / 获取模型</button></div><label class="field" for="model">模型 · 不含 Pro</label><select id="model"><option value="deepseek-flash">deepseek-flash</option></select><p class="note">留空保留密钥，换地址需重填。</p><label class="field" for="customThinking">自定义扩写约定（「自定义方向」模式专用 · 按此约定扩写，仅输出纯提示词）</label><textarea id="customThinking" rows="7" style="width:100%;margin-top:4px" placeholder="留空则使用默认方向（关键词拆解 / 构图 / 动作 / 表情 / 光影 / 文字排版）"></textarea><div class="row" style="margin-top:6px;align-items:center"><button type="button" id="resetCustomThinking">恢复默认方向</button><small class="muted">过程细节不会出现在最终提示词里。</small></div><hr style="border:none;border-top:1px solid var(--line);margin:16px 0"><h3 style="margin:0 0 4px">底座模型 · DiT</h3><label class="field" for="ditPick">底座权重</label><select id="ditPick" style="width:100%"></select><p class="note">切换后下次生成重新加载。</p><h3 style="margin:0 0 4px">权重驻留 · 运行</h3><label class="regionChecks"><input id="teCpuResident" type="checkbox">TE 常驻 CPU 内存</label><p class="note">节省显存，首次编码较慢。</p><div id="teStatus" class="status"></div><label class="regionChecks" style="display:block;margin-top:10px"><input id="ditResident" type="checkbox">DiT 常驻显存</label><p class="note">连续出图更快，显存紧张时关闭。</p><label class="regionChecks" style="display:block;margin-top:10px">附加微调 · 追加到扩写系统消息和渲染提示词末尾</label><textarea id="breakPrompt" rows="3" style="width:100%;margin-top:4px"></textarea><label class="regionChecks" style="display:block;margin-top:10px">备用质量词 · 开启后前置，官方 Base / SFT 不建议加</label><textarea id="animeQuality" rows="2" style="width:100%;margin-top:4px"></textarea><label class="regionChecks" style="display:block;margin-top:10px">备用负面词 · 开启后替换负面词</label><textarea id="animeNegative" rows="3" style="width:100%;margin-top:4px"></textarea><div class="row"><button id="releaseTe">释放 TE 内存</button></div><div class="row"><button id="saveSettings" class="primary">保存</button><button id="closeSettings">关闭</button></div><div id="settingsStatus" class="status" aria-live="polite"></div></dialog>
 <script src="/static/resolution.js?v=quick16"></script>
 <script src="/static/layout.js?v=whole16a"></script>
-<script src="/static/studio.js?v=whole16a"></script>
+<script src="/static/studio.js?v=links18a"></script>
 <script src="/static/app.js?v=canvas16a"></script>
-<script src="/static/media.js?v=png17a"></script>
+<script src="/static/media.js?v=links18a"></script>
+<script src="/static/albums.js?v=links18a"></script>
 </body></html>

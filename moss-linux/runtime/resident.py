@@ -7,6 +7,7 @@ import sys
 
 class ResidentEncoder:
     def __init__(self, root):
+        self.batch_gpu = False
         self.root = root
         self.process = None
         atexit.register(self.stop)
@@ -14,12 +15,15 @@ class ResidentEncoder:
     def status(self):
         process = self.process
         alive = process is not None and process.poll() is None
-        return {'running': alive, 'pid': process.pid if alive else None, 'device': 'cpu'}
+        return {'running': alive, 'pid': process.pid if alive else None, 'device': 'cuda' if alive and self.batch_gpu else 'cpu'}
 
-    def start(self):
+    def start(self, batch_gpu=False):
         if not self.status()['running']:
             self.stop()
             environment = {**os.environ, 'MOSS_CPU': '1', 'CUDA_VISIBLE_DEVICES': '', 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
+            self.batch_gpu = batch_gpu
+            if batch_gpu:
+                environment = {**os.environ, 'PYTHONUTF8':'1','PYTHONIOENCODING':'utf-8'}
             self.process = subprocess.Popen([sys.executable, str(self.root / 'runtime/worker.py'), 'serve'],
                 cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding='utf-8', errors='replace', bufsize=1, env=environment,

@@ -89,6 +89,7 @@
     return button;
   }
   async function loadGallery() {
+    if(window.mossAlbums?.update())return;
     const version = ++galleryVersion;
     const parameters = new URLSearchParams({page: imagePage});
     if (scope) parameters.set('conversation_id', scope.id);
@@ -104,6 +105,8 @@
       card.append(title); element('gallery').append(card);
     }
     element('galleryEmpty').hidden = data.items.length > 0;
+    element('allImages').hidden=true;
+    element('galleryScope').hidden=!scope;
     element('galleryScope').textContent = scope ? '工作簇：' + scope.title : '全部画作';
     pager('gallery', data);
   }
@@ -167,6 +170,7 @@
     else element('worksGrid').replaceChildren();
   }
   async function showGallery(id = null, title = '') {
+    window.mossAlbums?.reset();
     scope = id ? {id, title} : null; imagePage = 1;
     await show('gallery');
   }
@@ -218,6 +222,7 @@
       ta.remove();
     }
   };
+  element('imageCollect').onclick = () => { if(selected)window.mossAlbums.collect(selected); };
   element('imageLock').onclick = async () => {
     if (!selected) return;
     const item = selected, want = !item.locked;

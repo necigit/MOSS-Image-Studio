@@ -32,16 +32,17 @@
   const folded = new Set();
   const number = n => String(n).padStart(2,'0');
   const characters = () => state.items.filter(i=>i.kind==='character');
-  function assignSlots() {
-    const people=characters(), used=new Set();
+  const loras=()=>state.items.filter(i=>i.kind==='lora');
+  function assignSlots(people,limit) {
+    const used=new Set();
     for (const p of people) {
-      if (Number.isInteger(p.slot) && p.slot>0 && p.slot<=20 && !used.has(p.slot)) used.add(p.slot);
+      if (Number.isInteger(p.slot) && p.slot>0 && p.slot<=limit && !used.has(p.slot)) used.add(p.slot);
       else delete p.slot;
     }
     for (const p of people) if (!p.slot) {
       let n=1;
       while (used.has(n)) n++;
-      if (n>20) break;
+      if (n>limit) break;
       p.slot=n; used.add(n);
     }
   }
@@ -56,7 +57,16 @@
     const people=cast(), selected=new Set(characters().map(i=>i.key)), total=selected.size;
     const count=element('personCount');
     count.textContent='人物 '+total+' / 20'+(total>=20?' · 请先移除再添加':'');
-    count.hidden=kind!=='character';
+    count.hidden=!['character','lora'].includes(kind);
+    if (kind==='lora') {
+      const picked=loras();
+      count.textContent='LoRA '+picked.length+' / 3'+(picked.length>=3?' · 请先移除再添加':'');
+      for(const button of element('kbList').querySelectorAll('[data-lora]')) {
+        const match=picked.find(i=>i.key===button.dataset.lora);
+        button.disabled=!match && picked.length>=3;
+        if(match?.slot)button.dataset.slot='L'+match.slot;else delete button.dataset.slot;
+      }
+    }
     if (kind==='character') {
       for (const button of element('kbList').querySelectorAll('[data-character]')) {
         const p=people.find(i=>i.key===button.dataset.character);
@@ -70,11 +80,11 @@
     for (const [title,kinds] of [['LoRA',['lora']],['人物',['character']],['画风',['artist','style']],['自定义词条',['term']]]) {
       const entries=state.items.filter(i=>kinds.includes(i.kind));
       if (!entries.length) continue;
-      if (title==='人物') entries.sort((a,b)=>a.slot-b.slot);
+      if (title==='人物'||title==='LoRA') entries.sort((a,b)=>a.slot-b.slot);
       const section=document.createElement('details'), header=document.createElement('summary');
       section.className='weight-group';
       section.open=!folded.has(title);
-      header.textContent=title+' · '+entries.length+(title==='人物'?' / 20':'');
+      header.textContent=title+' · '+entries.length+(title==='人物'?' / 20':title==='LoRA'?' / 3':'');
       section.append(header);
       section.ontoggle=()=>{if(section.isConnected) section.open?folded.delete(title):folded.add(title);};
       const grid=document.createElement('div');
@@ -86,7 +96,7 @@
   }
 
   function renderCart() {
-    assignSlots(); updatePeople();
+    assignSlots(characters(),20); assignSlots(loras(),3); updatePeople();
     const list = element('cartList'); list.replaceChildren();
     element('termsEnabled').checked = state.enabled;
     element('includeWork').checked = state.include_work;
@@ -102,6 +112,7 @@
       const tx = document.createElement('span'); tx.textContent = lab.name; title.append(tx);
       const kindTag = document.createElement('span'); kindTag.className = 'ck-kind'; kindTag.textContent = item.kind==='character' ? (item.slot ? number(item.slot) : '超限') : labels[item.kind] || item.kind;
       if (item.kind==='character') kindTag.dataset.person='';
+      if (item.kind==='lora') kindTag.textContent=item.slot?'L'+item.slot:'超限';
       const actions = document.createElement('div'); actions.className = 'cops';
       if (item.kind === 'lora') {   // LoRA 预留：强度可输入（weight 即强度，随条目持久化）
         const strength = document.createElement('input');
@@ -282,6 +293,7 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
         const card = document.createElement('button'); card.className = 'kb-item';
         card.title = item.key;
         if (item.kind==='character') card.dataset.character=item.key;
+        if (item.kind==='lora') card.dataset.lora=item.key;
         const selected = () => state.items.some(entry => entry.kind === item.kind && entry.key === item.key);
         card.classList.toggle('selected', selected()); card.setAttribute('aria-pressed', String(selected()));
         const thumb = item.thumb ? document.createElement('img') : document.createElement('div');
@@ -297,6 +309,7 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
         body.append(name, translated, details); card.append(thumb, body);
         card.onclick = () => {
           if (selected()) state.items = state.items.filter(entry => entry.kind !== item.kind || entry.key !== item.key);
+          else if (item.kind==='lora' && loras().length>=3) {element('kbStatus').textContent='最多选择 3 个 LoRA';return;}
           else if (item.kind==='character' && characters().length>=20) {element('kbStatus').textContent='最多选择 20 位人物';return;}
           else if (state.items.length < 64) state.items.push({kind: item.kind, key: item.key, weight: 1, gender: item.gender || '', name: item.name_zh || '', thumb: item.thumb || ''});
           else { element('kbStatus').textContent = '最多选择 64 项'; return; }
@@ -343,6 +356,7 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
     const weight = loraWeight(element('loraStrength').value);
     if (!key || key.length > 200 || state.items.length >= 64) { error('请输入 1–200 字 LoRA 名，最多 64 项'); return; }
     const hit = state.items.find(item => item.kind === 'lora' && item.key === key);
+    if(!hit && loras().length>=3){error('最多选择 3 个 LoRA，请先移除再添加');return;}
     if (hit) hit.weight = weight;
     else state.items.push({kind: 'lora', key, weight});
     element('customLora').value = ''; element('loraStrength').value = 1; renderCart(); changed();
@@ -438,7 +452,7 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
   element('loraBin').onclick = () => { inBin = !inBin; element('loraFilter').value = ''; renderLocal(); };
   window.mossStudio = {
     setLoras,
-    snapshot, flush, loadKB,
+    snapshot, flush, loadKB, cast,
     leaveKB: () => { version++; clearTimeout(searchTimer); element('kbList').replaceChildren(); },
     load: value => { clearTimeout(saveTimer); state = {enabled: true, include_work: true, full_tags: false, ...value, items:(value?.items||[]).map(i=>({...i}))}; original = null; element('originalPromptBox').hidden = true; element('termsPreview').textContent = ''; renderCart(); updateCounts(); },
     captureOriginal: () => { original = element('prompt').value; element('originalPromptText').textContent = original; element('originalPromptBox').hidden = false; },

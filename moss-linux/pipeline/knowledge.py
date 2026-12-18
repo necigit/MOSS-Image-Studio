@@ -122,7 +122,9 @@ def validate(value):
         raise ValueError('词条工作区格式错误')
     if len(value.get('items', [])) > 64:
         raise ValueError('最多选择 64 个词条')
-    items, seen, slots = [], set(), set()
+    items, seen = [], set()
+    limits = {'character': 20, 'lora': 3}
+    used = {kind: set() for kind in limits}
     for item in value.get('items', []):
         if not isinstance(item, dict):
             raise ValueError('词条格式错误')
@@ -136,19 +138,23 @@ def validate(value):
         if (kind, key) not in seen:
             items.append({'kind': kind, 'key': key, 'weight': round(weight, 2)})
             seen.add((kind, key))
-            if kind == 'character':
-                slot = item.get('slot')
-                if slot is not None:
-                    if type(slot) is not int or not 1 <= slot <= 20 or slot in slots:
-                        raise ValueError('人物编号须为不重复的 01–20')
-                    slots.add(slot)
-                    items[-1]['slot'] = slot
-    available = iter(n for n in range(1, 21) if n not in slots)
-    for item in items:
-        if item['kind'] == 'character' and 'slot' not in item:
-            item['slot'] = next(available, None)
-            if item['slot'] is None:
+            if kind in limits and item.get('slot') is not None:
+                slot = item['slot']
+                if type(slot) is not int or not 1 <= slot <= limits[kind] or slot in used[kind]:
+                    raise ValueError('人物或 LoRA 编号重复或超出范围')
+                used[kind].add(slot)
+                items[-1]['slot'] = slot
+    for kind, limit in limits.items():
+        available = iter(n for n in range(1, limit+1) if n not in used[kind])
+        for item in items:
+            if item['kind'] != kind or 'slot' in item:
+                continue
+            slot = next(available, None)
+            if slot is not None:
+                item['slot'] = slot
+            elif kind == 'character':
                 raise ValueError('最多选择 20 位人物')
+            # Preserve legacy workspaces with >3 LoRAs; albums validate their own cap.
     return {'items': items, 'include_work': bool(value.get('include_work', True)),
             'full_tags': bool(value.get('full_tags', False)), 'enabled': bool(value.get('enabled', True))}
 
