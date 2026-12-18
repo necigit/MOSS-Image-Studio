@@ -599,7 +599,7 @@ def api_free_all():
 def browse_knowledge():
     return jsonify(knowledge.browse(request.args.get('kind', 'character'), request.args.get('q', ''),
                                    request.args.get('gender', ''), request.args.get('page', 1),
-                                   age=request.args.get('age', ''), series=request.args.get('series', ''),
+                                   series=request.args.get('series', ''),
                                    series_exact=request.args.get('series_exact', ''),
                                    page_size=request.args.get('page_size', 12)))
 

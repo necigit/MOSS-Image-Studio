@@ -11,7 +11,7 @@
 - `models/accel_lora/`（推荐）：4 步加速 LoRA（推荐 **lvladikov**：<https://huggingface.co/lvladikov/MOSS-SFT-Distill-4step-LoRA>，详见 [models/accel_lora/README.md](models/accel_lora/README.md)）
 - `models/lora/`（可选）：常规 LoRA 及同名 `.txt` 扳机词 / 预览图
 
-内置轻量知识库位于 `./library/`（角色与画师各最后更新 20 条索引，不含预览图）。
+内置轻量知识库位于 `./library/`（500 条角色词条、20 条画师词条，不含预览图）。
 
 ## 2. 方式一：Docker Compose（推荐）
 

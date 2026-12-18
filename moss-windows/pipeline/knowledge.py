@@ -35,9 +35,6 @@ def _haystack(item):
     return ' '.join(parts).casefold()
 
 
-AGE_BAND_MAP = {'adult': ('成熟', '熟女'), 'young': ('少女',), 'child': ('幼女',)}
-
-
 def families():
     """全部作品系列：family 为主，family 缺失时回落 copyright；含中文名与条目数。
     返回 [[key, name_zh, count], ...]，按条目数降序。供前端全量弹窗使用。"""
@@ -79,7 +76,7 @@ def series_suggest(query='', limit=12):
     return [en + ('（' + zh + '）' if zh else '') for _, en, zh in out[:limit]]
 
 
-def browse(kind, query='', gender='', page=1, age='', series='', series_exact='', page_size=12):
+def browse(kind, query='', gender='', page=1, series='', series_exact='', page_size=12):
     if kind not in KINDS[:-1]:
         raise ValueError('不支持的知识库分类')
     page = int(page)
@@ -101,8 +98,6 @@ def browse(kind, query='', gender='', page=1, age='', series='', series_exact=''
     rows = [item for item in index(kind).values()
             if (not gender or item.get('gender') == gender)
             and (not query or query in _haystack(item))
-            and (not age or ((not item.get('age_band')) if age == 'unknown'
-                 else item.get('age_band') in AGE_BAND_MAP.get(age, ())))
             and (not series_exact or str(item.get('family') or item.get('copyright') or '').strip() == series_exact)
             and (not series_re or series_re.search(_series_text(item)))]
     rows.sort(key=lambda item: (-int(item.get('count', 0)), item['key']))

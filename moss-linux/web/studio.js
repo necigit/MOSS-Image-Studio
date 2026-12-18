@@ -171,8 +171,7 @@
     } catch (failure) { /* 静默：下次变更再校准 */ }
   }
   async function flush() { clearTimeout(saveTimer); await saveQueue; }
-function currentGender(){return element('kbGenderBtn').dataset.v||''}
-  function currentAge(){return element('kbAgeBtn').dataset.v||''}
+  function currentGender() { return element('kbGenderBtn').dataset.v || ''; }
   function openPick(title, rows, onPick){
     const modal=element('kbPickModal'), list=element('kbPickList'), search=element('kbPickSearch');
     element('kbPickTitle').textContent=title; search.value=''; modal.hidden=false;
@@ -188,9 +187,13 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
   element('kbPickClose').onclick=()=>element('kbPickModal').hidden=true;
   element('kbPickModal').addEventListener('click',e=>{ if(e.target===element('kbPickModal')) element('kbPickModal').hidden=true; });
   const GENDER_ROWS=[['','全部性别'],['female','女性'],['male','男性'],['other','其他']];
-  const AGE_ROWS=[['','全部年龄'],['young','少女'],['adult','熟女/成熟'],['child','幼女'],['unknown','未标注']];
-  element('kbGenderBtn').onclick=()=>openPick('性别',GENDER_ROWS,(v,l)=>{ element('kbGenderBtn').dataset.v=v; element('kbGenderBtn').textContent=l+' ▾'; element('kbAgeBtn').dataset.v=''; element('kbAgeBtn').textContent='全部年龄 ▾'; page=1; loadKB(); });
-  element('kbAgeBtn').onclick=()=>openPick('年龄段',AGE_ROWS,(v,l)=>{ element('kbAgeBtn').dataset.v=v; element('kbAgeBtn').textContent=l+' ▾'; page=1; loadKB(); });
+  const genderButton = element('kbGenderBtn');
+  genderButton.onclick = () => openPick('性别', GENDER_ROWS, (value, label) => {
+    genderButton.dataset.v = value;
+    genderButton.textContent = label + ' ▾';
+    page = 1;
+    loadKB();
+  });
   // ---- 作品系列：全量弹窗（与 nai5 同款；搜索 + 滚动） ----
   let seriesExact = '';
   let familyRows = null;
@@ -267,7 +270,6 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
     const pageSize = kbPageSize();
     const parameters = new URLSearchParams({kind, page, page_size: pageSize, q: element('kbSearch').value,
       gender: character ? currentGender() : '',
-      age: character ? currentAge() : '',
       series_exact: character ? seriesExact : ''});
     try {
       let data;
@@ -326,12 +328,11 @@ function currentGender(){return element('kbGenderBtn').dataset.v||''}
   for (const tab of document.querySelectorAll('.kb-tab')) tab.onclick = () => {
     kind = tab.dataset.kind; page = 1;
     for (const other of document.querySelectorAll('.kb-tab')) other.classList.toggle('active', other === tab);
-    element('kbGenderBtn').hidden = kind !== 'character';
-    element('kbAgeBtn').hidden = kind !== 'character';
+    genderButton.hidden = kind !== 'character';
     if (element('kbFamilyPop').open) element('kbFamilyPop').close();
     if (element('kbSeriesWrap')) element('kbSeriesWrap').hidden = kind !== 'character'; loadKB();
   };
-  element('kbAgeBtn').hidden = kind !== 'character';
+  genderButton.hidden = kind !== 'character';
   if (element('kbSeriesWrap')) element('kbSeriesWrap').hidden = kind !== 'character';
   let searchTimer;
   element('kbSearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { page = 1; loadKB(); }, 300); };

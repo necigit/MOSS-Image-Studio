@@ -52,6 +52,23 @@ class KnowledgeChecks(unittest.TestCase):
         self.assertEqual(len(knowledge.index('artist')), 2)
         self.assertEqual(knowledge.index('artist')['foo_(bar)']['trigger'], 'foo (bar)')
 
+    def test_character_filters_preserve_series_and_search(self):
+        path = self.root / 'characters_index.json'
+        rows = json.loads(path.read_text(encoding='utf-8'))
+        rows[0].update(gender='male', family='other_series')
+        rows[1].update(gender='male')
+        rows[2].update(family='other_series')
+        path.write_text(json.dumps(rows), encoding='utf-8')
+        url = '/api/kb/browse'
+        filters = dict(kind='character', gender='male', series_exact='test_series', q='hero')
+        result = self.client.get(url, query_string=filters).json
+        self.assertEqual(result['total'], 1)
+        self.assertEqual(result['items'][0]['key'], 'hero_01')
+        filters.update(gender='female', series_exact='other_series')
+        self.assertEqual(self.client.get(url, query_string=filters).json['items'][0]['key'], 'hero_02')
+        filters['q'] = 'not a match'
+        self.assertEqual(self.client.get(url, query_string=filters).json['total'], 0)
+
     def test_semantic_priority_not_fake_token_weights(self):
         state = {'items': [{'kind': 'artist', 'key': 'foo_(bar)', 'weight': 1.8},
                            {'kind': 'character', 'key': 'hero_24', 'weight': 0.4},
