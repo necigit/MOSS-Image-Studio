@@ -197,6 +197,29 @@ class LayoutChecks(unittest.TestCase):
         editor['scene']['useResult']=False
         self.assertIn('One tiny brass gear.',server.compile_board(editor)[1])
 
+    def test_edit_uses_only_active_captions_and_whole_scene(self):
+        editor = example()
+        editor['scene'] = dict(mode='edit',direction='Change the gesture',result='Old light.')
+        for i,card in enumerate(editor['cards']):
+            card['result'] = f'Old pose {i}.'
+        answer = json.dumps(dict(summary='New light.', regions=[
+            dict(id=f'R{i+1}',caption='Revised region.') for i in range(3)]))
+        for use in (True,False):
+            editor['scene']['useResult'] = use
+            with self.subTest(use=use), patch.object(server,'llm',return_value=answer) as model:
+                response = self.client.post('/api/layout/whole',json={'layout':editor})
+                self.assertEqual(response.status_code,200,response.json)
+                model.assert_called_once()
+                messages = model.call_args.args[0]
+                self.assertIn(server._EDIT_RULES,messages[0]['content'])
+                self.assertNotIn(server._NEW_CAPTION_BUDGET,messages[0]['content'])
+                fields = json.loads(messages[1]['content'])
+                self.assertEqual(fields['scene']['current'],'Old light.' if use else 'Warm side light.')
+                self.assertEqual(fields['regions'][0]['current'],'Old pose 0.' if use else 'A dancer.')
+                self.assertNotIn('request',fields['regions'][0])
+                self.assertNotIn('A dancer.' if use else 'Old pose',messages[1]['content'])
+                self.assertEqual(fields['regions'][0]['box'],[3.125,3.906,48.828,88.867])
+
     def test_whole_rejects_invalid_response(self):
         editor=example()
         editor['scene']={'result':'Existing work.', 'useResult':True}

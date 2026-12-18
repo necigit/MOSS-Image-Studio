@@ -647,6 +647,7 @@ if ($('visionSlots')) {
 
 async function runExpand() {
   if (busy) return;
+  const mode = expandMode;
   const draft = $('prompt').value.trim();
   const instruction = $('expandInstruction')?.value.trim() || '';
   const useVision = Boolean($('visionEnabled') ? $('visionEnabled').checked : visionEnabled);
@@ -657,7 +658,7 @@ async function runExpand() {
         : {data_url: item.dataUrl, note: (item.note || '').trim()}
     ))
     : [];
-  if (expandMode === 'edit') {
+  if (mode === 'edit') {
     if (!draft) {
       setExpandStatus('请先在上方提示词框输入或保留待微调的内容', true);
       $('prompt').focus();
@@ -676,7 +677,7 @@ async function runExpand() {
   expandAbort = new AbortController();
   if ($('runExpand')) $('runExpand').disabled = true;
   if ($('stopExpand')) $('stopExpand').hidden = false;
-  const modeLabel = expandMode === 'edit' ? '指令微调' : '自定义方向推演';
+  const modeLabel = mode === 'edit' ? '指令微调' : '自定义方向推演';
   setExpandStatus(refImages.length ? `👁 正在识图（${refImages.length} 张）并${modeLabel}…` : `${modeLabel}中…`);
   if ($('customThoughtBox')) {
     $('customThoughtBox').hidden = true;
@@ -704,7 +705,7 @@ async function runExpand() {
       signal: expandAbort.signal,
       body: JSON.stringify({
         conversation_id: current,
-        mode: expandMode,
+        mode,
         draft,
         instruction,
         web_search: webSearch,
@@ -722,6 +723,7 @@ async function runExpand() {
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
     let buf = '', acc = '', gotOutput = false, webUnavailable = false;
+    let edited = '';
     const handleSsePart = part => {
       const line = part.trim();
       if (!line.startsWith('data:')) return;
@@ -739,7 +741,11 @@ async function runExpand() {
       } else if (payload.stage === 'writing') {
         setExpandStatus('正在写入提示词…');
       }
-      if (payload.chunk) {
+      // Autosave can run while streaming. Keep partial edits out of the draft.
+      if (payload.chunk && mode === 'edit') {
+        if (!gotOutput) setExpandStatus('正在微调画面描述…');
+        gotOutput = true;
+      } else if (payload.chunk) {
         acc += payload.chunk;
         gotOutput = true;
         if (cid === current) $('prompt').value = acc;
@@ -751,7 +757,8 @@ async function runExpand() {
         if (payload.vision_fallback) visionFallback = true;
         if (payload.prompt) {
           gotOutput = true;
-          if (cid === current) $('prompt').value = payload.prompt;
+          if (mode === 'edit') edited = payload.prompt;
+          else if (cid === current) $('prompt').value = payload.prompt;
         }
         if (payload.thought && $('customThoughtBox') && $('customThoughtText')) {
           $('customThoughtText').textContent = payload.thought;
@@ -772,27 +779,39 @@ async function runExpand() {
       buf = parts.pop();
       for (const part of parts) handleSsePart(part);
     }
-    if (!gotOutput && !$('prompt').value.trim()) {
+    if (cid !== current) return;
+    if (mode === 'edit') {
+      if (!edited.trim()) throw new Error('微调未完整返回，已保留原文。');
+      if ($('prompt').value !== original) {
+        await savePrompt();
+        setExpandStatus('提示词已手动修改，本次微调未覆盖。');
+        return;
+      }
+      $('prompt').value = edited;
+    } else if (!gotOutput && !$('prompt').value.trim()) {
       $('prompt').value = original;
     }
-    if (cid === current) {
-      if (original.trim()) window.mossStudio?.captureOriginalOnce(original);
-      await savePrompt();
-    }
+    if (original.trim()) window.mossStudio?.captureOriginalOnce(original);
+    await savePrompt();
+    if (cid !== current) return;
     const visNote = visionUsedCount > 0 ? `（已识图 ${visionUsedCount} 张）` : (visionFallback ? '（⚠️ 识图已降级纯文本）' : '');
     const srcNote = webSourcesCount > 0 ? `（参考 ${webSourcesCount} 条联网结果）` : '';
     const extraNote = visNote + srcNote + (webUnavailable ? ' · 当前接口未启用联网' : '');
-    if (expandMode === 'edit') {
-      if ($('expandInstruction')) $('expandInstruction').value = '';
+    if (mode === 'edit') {
+      if ($('expandInstruction')?.value.trim() === instruction) $('expandInstruction').value = '';
       const shortInst = instruction.length > 40 ? instruction.slice(0, 40) + '…' : instruction;
       setExpandStatus(`指令微调已完成：${shortInst}${extraNote}`);
-    } else if (expandMode === 'custom') {
+    } else if (mode === 'custom') {
       setExpandStatus(`定向扩写完成${extraNote}。`);
     } else {
       setExpandStatus(`提示词已就绪，可继续微调或直接生图${extraNote}。`);
     }
   } catch (error) {
-    if (error.name === 'AbortError') {
+    if (cid !== current) return;
+    if (mode === 'edit') {
+      const stopped = error.name === 'AbortError';
+      setExpandStatus(stopped ? '已停止微调，保留当前内容。' : error.message || String(error), !stopped);
+    } else if (error.name === 'AbortError') {
       setExpandStatus('已停止扩写，保留当前内容。');
       if (!$('prompt').value.trim()) $('prompt').value = original;
     } else {

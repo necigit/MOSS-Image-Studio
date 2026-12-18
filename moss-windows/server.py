@@ -963,26 +963,68 @@ _POSE_AND_DENSITY = """Physical continuity and detail budget for a still image:
 Respect explicit subject count, style, anatomy, unusual poses, framing and requested effects.
 For figures, choose one drawable instant per shot. Before writing, check each visible limb and prop
 against its owner and the camera. Convey the result through concrete visual descriptions only.
-Anchor each figure in space by name or position. Show weight on a supporting foot, seat or surface,
-or a clear airborne pose. Trace important gestures from shoulder through elbow and wrist to target.
-Give each visible hand one compatible role. For instruments distinguish the supporting, fingering
-and playing hands as appropriate. During a handoff specify grip, release or reach and the exact
-contact point. Keep the count of objects consistent across hands, supports and free space.
-For overlap give near/far order and visible boundaries. Let hidden parts stay hidden. Describe
-only the anatomy inside the crop. Preserve deliberate contact, foreshortening and motion; choose
-a simpler gesture or clearer silhouette when the user left it open. Convey speed through pose,
-camera and moving fabric. For multiple exposure, keep the primary figures legible.
+Anchor each figure by name or position. Distinguish anatomical left/right from screen position.
+Align head, rib cage and pelvis with shoulder and hip rotation. Check the center of mass against
+supporting feet, a seat, another figure or a surface. Allow deliberate imbalance or airborne motion.
+Check important gestures from shoulder through elbow and wrist to target, and weight-bearing legs
+from hip through knee and ankle to support. Describe the decisive visible cues, not a joint list.
+Give each visible hand one compatible role. For instruments distinguish supporting, fingering and
+playing hands. For interactions reconcile BOTH participants at the same instant: who supports
+whose weight, which hand touches which surface and where the matching contact lies. During a
+handoff distinguish grip, release and reach. Keep object counts consistent across hands and space.
+Resolve crossing limbs by ownership and near/far order. Name the actor again if pronouns could
+swap roles. Check hidden connections for plausible reach but describe only visible anatomy within
+the crop. Preserve deliberate contact, stylization and foreshortening. Prefer a clearer silhouette
+when the user left the pose open. Convey speed through pose, camera and moving fabric.
+For multiple exposure, keep the primary figures legible.
 Describe what is visible. Omit generic claims like "correct anatomy" or "simple limb logic".
 
-For a new final caption, choose approximate English word ranges by visible complexity per image:
+Share the detail budget across the whole image, including all regions. Never pad to meet
+a quota. Follow the requested output schema. Never emit a checklist, analysis or word counts."""
+
+
+_NEW_CAPTION_BUDGET = """For a new final caption, choose approximate English word ranges by visible complexity per image:
 still life or simple landscape 70–110; portrait 100–150; complex solo action 140–200;
 two interacting figures 170–230; intricate two-person contact or instrument playing 200–280;
 complex group 250–350. Spend added words on ownership, posture, contact, spatial depth and material
 detail. Keep minimalist scenes short. Never pad to reach a quota. Explicit length requests win.
 For layouts share this budget across summary and all regions together, preserving every region.
-For edits retain unrelated wording and length; apply these checks only to affected details.
-For shot plans apply the feasibility checks only. Keep plan entries short as specified.
-Follow the requested output schema. Never emit a checklist, analysis or word counts."""
+For shot plans apply the feasibility checks only. Keep plan entries short as specified."""
+
+
+# Both caption editing and layout editing use one request. The output schema belongs
+# to the caller. New-caption length targets must not force local edits to grow.
+_EDIT_RULES = """Revise the active scene into one complete, self-contained final image.
+The latest instruction overrides conflicting facts in the active description. Preserve all
+other intent, identities, counts, distinctive small motifs, style and exact visible text.
+Consult knowledge, image notes, observations and search only for requested changes. Never
+restore a superseded detail from an earlier draft or a reference.
+
+Choose the scope from the visual consequences of the request. Combine scopes when needed.
+For a local change such as hair color, retain unrelated phrasing and order. Update only
+dependent details such as matching reflections. For clothing, reconcile fit, folds, contact
+and newly covered or revealed surfaces. For lighting or camera changes, recalculate visible
+surfaces, perspective, framing, occlusion, shadows and reflections where affected.
+For an action change, rebuild the whole affected pose in one instant, even across paragraphs.
+Propagate changes in contact to the other participant, affected props and supporting surfaces.
+After changing hand use, account for released objects in a plausible resting place if visible.
+
+Check the entire final scene for leftover actions, duplicate props, impossible supports,
+conflicting gaze, clothing or shadows. Replace obsolete clauses wherever they occur, including
+residue from earlier edits. Describe only the resulting state. Omit change logs and analysis.
+For local edits keep the existing length. When rebuilding a scene, flex the English word budget
+with visible complexity: solo 100–150, complex action 150–220, two interacting figures 200–280,
+heavy overlap or foreshortening 240–320, complex group 280–380. These are whole-image guides,
+never per region or minimums. Prioritize readable contact and depth over filler. Explicit
+length instructions take precedence."""
+
+
+_BOARD_EDIT = """Edit the active scene and region current fields together using instruction.
+Treat earlier relationship notes as context only where consistent with the active scene.
+Reconcile the shared summary, every affected partner and each touched prop in the same pass.
+Keep all boxes fixed. Solve reach and visibility within the boxes. Preserve unaffected captions
+and return every enabled region, including unpositioned elements and typography."""
+
 
 
 _BOARD_SYSTEM = """Direct ONE coherent MOSS image from the complete layout. Return only a JSON
@@ -1014,10 +1056,15 @@ def expand_board():
     terms, scrub = upstream_prompt_scope(body.get('terms', {}))
     people, relation = board_people(editor, terms)
 
+    use_result = edit and scene.get('useResult', False)
+
     def describe(card, item):
-        source = {'request': item['caption'], 'note': card.get('note', '')}
+        # Match compile_board: send a single active description for each region.
+        source = {'note': card.get('note', '')}
         if edit:
-            source['current'] = card.get('result') or item['caption']
+            source['current'] = card.get('result', item['caption']) if use_result else item['caption']
+        else:
+            source['request'] = item['caption']
         if card.get('asset') and not card.get('skip'):
             if not card.get('facts') or card.get('scanKey') != scan_key(card, cfg):
                 raise ValueError('参考图尚未识别或已更新，请重试或跳过')
@@ -1051,12 +1098,12 @@ def expand_board():
     search = scene.get('search', False)
     if search and urlsplit(cfg.get('base_url', '')).hostname != 'api.deepseek.com':
         raise ValueError('当前扩写接口不支持联网，请关闭联网')
-    direction = ('Edit current descriptions minimally. Preserve unrelated details, update affected '
-                 'relationships consistently.' if edit else
+    direction = (_BOARD_EDIT if edit else
                  'Use these visual defaults only where unspecified:\n' +
                  (str(cfg.get('custom_thinking_prompt') or '').strip() or DEFAULT_CUSTOM_THINKING))
-    system = '\n'.join([direction, _AFFIRMATIVE_ONLY_RULE, _POSE_AND_DENSITY, _WEB_SEARCH_GUIDANCE if search else '',
-                        str(cfg.get('break_prompt') or ''), _BOARD_SYSTEM])
+    system = '\n'.join([direction, _AFFIRMATIVE_ONLY_RULE, _POSE_AND_DENSITY,
+                        _EDIT_RULES if edit else _NEW_CAPTION_BUDGET,
+                        _WEB_SEARCH_GUIDANCE if search else '', str(cfg.get('break_prompt') or ''), _BOARD_SYSTEM])
     reply = llm([{'role': 'system', 'content': system},
                  {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}],
                 True, web_search=search, token_limit=max(4096, 1024 + 256*len(regions)))
@@ -1128,9 +1175,12 @@ def expand_region():
                     'character': 'Focus on identity, pose, gaze, visible limbs and clothing of the target.',
                     'text': 'Describe typography only. Do not transcribe lettering.'}.get(role, ''))
     if body.get('edit'):
-        if not item['caption'].strip() or not context['request'].strip():
+        if scene.get('useResult'):
+            context['current'] = card.get('result', item['caption'])
+        if not context['current'].strip() or not context['request'].strip():
             raise ValueError('请填写原描述和微调要求')
-        system += '\nMake only the requested edit to current. Preserve all unaffected details.'
+        system = '\n'.join((system, _POSE_AND_DENSITY, _EDIT_RULES,
+                            'Apply request to current. Describe only this region in the required JSON.'))
     content = json.dumps(scrub(context), ensure_ascii=False)
     if card.get('asset') and not body.get('edit'):
         image = _normalize_ref_images([{'asset_name': card['asset']}], max_count=1)[0]
@@ -1485,13 +1535,11 @@ def _stream_expand_messages(mode: str, draft: str, instruction: str, refs, break
     ]
     if mode == 'edit':
         payload = {'current_prompt': draft, 'edit_instruction': instruction}
-        parts.append(
-            'Make the smallest coherent edit satisfying edit_instruction. Replace all '
-            'conflicting attributes and update dependent details only. Keep unaffected '
-            'wording, paragraph order, names and lettering. Use images or search only '
-            'within the edit scope. Return only the revised caption, without markup.'
-        )
+        parts.extend([_EDIT_RULES,
+                      'Apply edit_instruction to current_prompt. Return only the complete revised '
+                      'English caption, without markup.'])
     else:
+        parts.append(_NEW_CAPTION_BUDGET)
         payload = {'draft': draft}
         if instruction:
             payload['user_instruction'] = instruction
@@ -1633,7 +1681,7 @@ def expand_stream():
         'model': cfg['model'],
         'messages': messages,
         'stream': True,
-        'max_tokens': 3584 if mode == 'custom' else 2048,
+        'max_tokens': 3584,
         'temperature': 0.4 if mode == 'edit' else 0.62,
         'top_p': 0.85,
     }
@@ -1659,6 +1707,7 @@ def expand_stream():
         stream_filter = _CustomPromptStreamFilter() if mode == 'custom' else None
         last_thought_emit = -100
         finish_reason = None
+        stream_done = False
         seen_queries = []
         seen_sources = {}
         vision_used = bool(ref_images)
@@ -1697,6 +1746,7 @@ def expand_stream():
                         continue
                     data_str = line[5:].strip()
                     if data_str == '[DONE]':
+                        stream_done = True
                         break
                     try:
                         obj = json.loads(data_str)
@@ -1758,12 +1808,13 @@ def expand_stream():
             if finish_reason == 'length':
                 yield 'data: ' + json.dumps({'error': '扩写结果被截断，已保留原文。请缩短指令后重试。'}) + '\n\n'
                 return
+            if mode == 'edit' and (finish_reason not in (None, 'stop') or
+                                   not (stream_done or finish_reason == 'stop')):
+                yield 'data: ' + json.dumps({'error': '微调未完整返回，已保留原文。'}) + '\n\n'
+                return
+            text, notes = _extract_custom_prompt(raw_text)
             if mode == 'custom':
-                text, thought_text = _extract_custom_prompt(raw_text)
-            else:
-                text = raw_text
-                text = re.sub(r'<think>.*?</think>', '', text, flags=re.S)
-            text = re.sub(r'^```(?:\w+)?\s*|\s*```$', '', text.strip()).strip()
+                thought_text = notes
             text = _CITATION_RE.sub('', text)
             text = re.sub(r'(?i)\bSFW\b', '', text)
             text = re.sub(r'(?i)\bsafe[- ]for[- ]work\b', '', text)
@@ -1782,8 +1833,11 @@ def expand_stream():
                             latest['revision'] = int(latest.get('revision', 0)) + 1
                             latest['updated'] = time.time()
                             write(path, latest)
+                        elif mode == 'edit':
+                            raise ValueError('画册已更新，未覆盖当前内容，请重新微调。')
                     except Exception:
-                        pass
+                        if mode == 'edit':
+                            raise
             done_ev = {
                 'done': True,
                 'prompt': text,
@@ -2177,7 +2231,7 @@ def prepare_album(obj, marker):
                'references':obj['reference']}
     context = {key:topic_albums.resolve_people(value, actors) for key,value in context.items()}
     context.update(knowledge=style, characters=cast)
-    system = '\n'.join((topic_albums.SYSTEM, _POSE_AND_DENSITY, cfg.get('custom_thinking_prompt') or DEFAULT_CUSTOM_THINKING,
+    system = '\n'.join((topic_albums.SYSTEM, _POSE_AND_DENSITY, _NEW_CAPTION_BUDGET, cfg.get('custom_thinking_prompt') or DEFAULT_CUSTOM_THINKING,
                         cfg.get('break_prompt') or '',
                         'Use the supplied character names in plans and prompts. Keep each action, '
                         'clothing and identity bound to its character. Never print numeric aliases.',
