@@ -36,12 +36,12 @@ small{color:var(--muted)}
 <link rel="stylesheet" href="/static/studio.css?v=quick16">
 <link rel="stylesheet" href="/static/mobile-fixes.css?v=quick16">
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=quick16">
-<link rel="stylesheet" href="/static/modern.css?v=links18a">
+<link rel="stylesheet" href="/static/modern.css?v=gallery19b">
 </head>
 <body data-view="workspace">
 <div class="glow glow-c"></div><div class="glow glow-m"></div>
-<header class="topbar"><small id="health" hidden></small><strong class="wordmark">MOSS</strong><div class="res-chips"><span class="rc act" id="chip-dit" title="当前底座 DiT（点击切换）">DiT –</span><span class="rc act" id="chip-vram" title="点击释放：驱离驻留权重 + 清显存/内存缓存">显 <b>–</b></span><span class="rc act" id="chip-ram" title="点击释放：驱离驻留权重 + 清显存/内存缓存">内 <b>–</b></span><span class="rc" id="chip-busy"><span class="dot"></span>空闲</span></div><div class="top-actions"><button id="btnTheme" type="button" title="切换深浅主题">🌓</button><button id="newDrawing" aria-label="新建画面">＋</button><button id="galleryEntry" aria-pressed="false">🖼 画廊</button><button id="settings">设置</button></div></header>
-<nav class="mainEntries tabbar" aria-label="主入口"><button class="tab" id="drawEntry" aria-pressed="true">🎨<span>生图</span></button><button class="tab" id="kbEntry" aria-pressed="false">✧<span>知识库</span></button><button class="tab" id="cartEntry" aria-pressed="false">⚖<span>权重区</span></button><button class="tab" id="worksEntry" aria-pressed="false">⌗<span>编辑</span></button></nav>
+<header class="topbar"><small id="health" hidden></small><strong class="wordmark">MOSS</strong><div class="res-chips"><span class="rc act" id="chip-dit" title="当前底座 DiT（点击切换）">DiT –</span><span class="rc act" id="chip-vram" title="点击释放：驱离驻留权重 + 清显存/内存缓存">显 <b>–</b></span><span class="rc act" id="chip-ram" title="点击释放：驱离驻留权重 + 清显存/内存缓存">内 <b>–</b></span><span class="rc" id="chip-busy"><span class="dot"></span>空闲</span></div><div class="top-actions"><button id="btnTheme" type="button" title="切换深浅主题">🌓</button><button id="newDrawing" aria-label="新建空白画册" title="新建空白画册">＋</button><button id="currentAlbum" title="当前画册">当前画册</button><button id="settings">设置</button></div></header>
+<nav class="mainEntries tabbar" aria-label="主入口"><button class="tab" id="drawEntry" aria-pressed="true">🎨<span>生图</span></button><button class="tab" id="kbEntry" aria-pressed="false">✧<span>知识库</span></button><button class="tab" id="cartEntry" aria-pressed="false">⚖<span>权重区</span></button><button class="tab" id="galleryEntry" aria-pressed="false">▧<span>画廊</span></button></nav>
 <div id="mediaStatus" class="mediaStatus" role="status" aria-live="polite"></div>
 <main id="workspaceMain">
 <section class="drawPanel gen-card"><div class="compose"><div class="gen-head"><div class="board-switch"><button type="button" id="modePrompt">画面描述</button><button type="button" id="modeBoard">区域画布</button></div><input id="layoutEnabled" type="checkbox" hidden><button type="button" class="jump" id="toPreview">看图 ↓</button><span id="selectedTermCount" class="muted">未选词条</span></div><div id="plainTools"><div id="captionPanel"><textarea id="prompt" aria-label="画面描述" rows="6" placeholder="描述画面，或粘贴已有提示词…"></textarea></div><div class="expand-toolbar"><div class="mode-pills" id="expandModes"><button type="button" class="mode-pill active" data-mode="custom" aria-pressed="true">自定义方向</button><button type="button" class="mode-pill" data-mode="edit" aria-pressed="false">指令微调</button></div><label class="web-search-pill" title="启用 DeepSeek 官方联网检索，用于查证真实人物、角色设定、服饰与场景细节"><input id="webSearchToggle" type="checkbox"><span>🌐 联网</span></label><input id="expandInstruction" aria-label="本次方向或微调指令" placeholder="补充本次方向（可选）"><button type="button" id="runExpand" class="expand-run-btn">🧭 定向扩写</button><button type="button" id="stopExpand" hidden>⏹ 停止</button></div><details id="expandVisionBar" class="vision-bar" aria-label="扩写识图参考通道（最多2张）"><summary class="vision-head"><span class="vision-title"><span class="vision-caret" aria-hidden="true">▸</span> 👁 扩写识图 <span id="visionCountBadge" class="vision-count">0/2</span> <small class="muted vision-sub">拖入或粘贴</small></span><span class="vision-actions"><label class="vision-switch" id="visionSwitchWrap" title="开启后扩写/微调将发送参考图给模型识图；关闭时保留槽位但不识图"><input id="visionEnabled" type="checkbox" checked><span>识图</span></label><button type="button" id="visionLibBtn" class="vision-lib-btn">🗂 资产库</button><button type="button" id="visionClearAll" class="vision-clear" hidden>清空</button></span></summary><input id="visionFileInput" type="file" accept="image/*" multiple hidden><div class="vision-slots" id="visionSlots"><div class="vision-slot empty" data-slot="0" tabindex="0"></div><div class="vision-slot empty" data-slot="1" tabindex="0"></div></div></details><div id="expandStatus" class="status expand-status" aria-live="polite"></div><details id="customThoughtBox" class="custom-thought-box" hidden><summary>构图要点</summary><pre id="customThoughtText"></pre></details><div id="promptHistory" class="prompt-history" hidden></div><details id="originalPromptBox" hidden><summary>📦 扩写前原文</summary><pre id="originalPromptText"></pre><button id="restoreOriginal">↩ 覆盖还原原文</button></details></div><div id="layoutPanel" hidden>
@@ -131,7 +131,6 @@ small{color:var(--muted)}
 </details></div>
 </section>
 </main>
-<section id="worksPage" class="mediaPage" hidden><div class="mediaHeader"><h2>编辑 · 工作簇</h2></div><p class="note">保留词条、底稿和画布。删除不可恢复。</p><div class="editToolbar"><button id="currentImages">当前簇画作</button></div><details><summary>快速切换 / 删除工作簇</summary><div id="conversations"></div></details><div id="worksGrid" class="worksGrid"></div><p id="worksEmpty" hidden>这里还没有工作簇。</p><div class="pagination"><button id="worksPrevious">上一页</button><span id="worksPageLabel"></span><button id="worksNext">下一页</button></div></section>
 <section id="kbPage" class="mediaPage" hidden><div class="kb-tabs"><button class="kb-tab active" data-kind="character">角色</button><button class="kb-tab" data-kind="artist">画师</button><button class="kb-tab" data-kind="style">风格</button><button class="kb-tab" data-kind="lora">LoRA</button></div><div class="kb-filter"><input id="kbSearch" placeholder="搜索角色、画师、作品或 LoRA"><button id="kbGenderBtn" type="button">全部性别 ▾</button><span id="kbSeriesWrap" hidden>
 <button id="kbSeriesPick" type="button" aria-haspopup="dialog" aria-controls="kbFamilyPop" aria-expanded="false" title="打开作品系列列表（可搜索）">全部作品 ▾</button>
 </span></div>
@@ -140,13 +139,17 @@ small{color:var(--muted)}
 <section id="cartPage" class="mediaPage" hidden><div class="mediaHeader"><h2>权重区</h2><span id="cartCount" class="muted">未加载条件</span><button id="loraInfoOpen">补全信息</button></div><p class="note">人物编号与画布联动，展开分组调整或移除。</p><div class="cart-bar"><label class="ck"><input id="termsEnabled" type="checkbox" checked>应用选中词条</label><label class="ck"><input id="includeWork" type="checkbox" checked>作品名</label><label class="ck"><input id="fullTags" type="checkbox">完整外观</label><button id="clearTerms">清空</button></div><div class="row"><input id="customTerm" placeholder="自定义词条，例如 cel shading"><button id="addTerm">＋ 加入</button></div><div class="row"><input id="customLora" list="loraList" placeholder="LoRA 名称或相对路径"><input id="loraStrength" type="number" min="-4" max="4" step="0.05" value="1" title="LoRA 强度" aria-label="LoRA 强度"><button id="addLora">＋ 加入</button></div><datalist id="loraList"></datalist><div id="cartList" class="cart-list"></div><button id="previewTerms">预览实际送模提示词</button><pre id="termsPreview" class="layoutCompiled"></pre><div id="termsStatus" class="status" aria-live="polite"></div></section>
 <section id="galleryPage" class="mediaPage" hidden><div id="albumHub">
  <div class="album-bar">
-  <button id="albumAll" aria-pressed="true">全部画作</button>
-  <button id="albumHome" aria-pressed="false">主题画册</button>
-  <button id="albumNew" class="primary">＋ 新建主题</button>
+  <button id="albumHome" aria-pressed="true">我的画册</button>
+  <button id="albumAll" data-gallery="all">全部</button>
+  <button data-gallery="stars">收藏</button>
+  <button data-gallery="locked">锁定</button>
+  <button id="albumTemp">临时</button>
+  <button id="albumNew" class="primary">＋ 新建</button>
  </div>
+ <p id="tempNote" class="note" hidden>临时画册不会在其他列表展示。请将想留下的图片移到普通画册，再手动删除本册。</p>
  <div id="albumShelf" hidden></div>
  <div id="albumDetail" hidden>
-  <div class="album-title"><strong id="albumName"></strong><span id="albumCount"></span><button id="albumEdit">主题条件</button></div>
+  <div class="album-title"><strong id="albumName"></strong><span id="albumCount"></span><div class="album-row"><button id="albumContinue" class="primary">继续创作</button><button id="albumEdit">主题条件</button><button id="albumManage" aria-label="管理画册">•••</button></div></div>
   <div id="albumBrief"></div>
   <div id="batchLinks" class="theme-links"></div>
   <div id="albumBatch">
@@ -189,9 +192,9 @@ small{color:var(--muted)}
   <button type="submit" class="primary" id="themeSave">保存主题</button>
  </form>
 </dialog>
-<dialog id="albumCollect" aria-label="加入主题画册"><div class="album-title"><strong>加入主题画册</strong><button id="collectClose">✕</button></div><div id="collectList"></div><small>引用原图，删除原图会同时移除画册引用。</small></dialog>
-<div id="galleryOriginal"><div class="mediaHeader"><h2 id="galleryScope">全部画作</h2><button id="allImages">全部画作</button></div><p class="note">每页 12 张缩略图，点击查看大图与编辑操作。</p><div id="gallery" class="galleryGrid"></div><p id="galleryEmpty" hidden>这里还没有画作。</p><div class="pagination"><button id="galleryPrevious">上一页</button><span id="galleryPageLabel"></span><button id="galleryNext">下一页</button></div></div></section>
-<dialog id="imageModal" class="imageModal" aria-label="画作大图"><div class="imageModalHeader"><span>画作预览</span><button id="closeImage" class="closeImage" aria-label="关闭大图">❌</button></div><img id="largeImage" class="largeImage" alt="画作大图"><div class="mediaActions"><button id="imageEdit">载入参数编辑</button><span class="png-export"><label title="仅清洗下载副本，图库原图保留生成参数"><input type="checkbox" id="largeDownloadToggle">清洗元数据</label><a id="largeDownload" download>下载原图</a><button type="button" id="largeDownloadClean" hidden>下载净图</button></span><button id="imageCollect">加入画册</button><button id="imageLock">🔒 锁定</button><button id="imageDelete">删除画作</button></div><details><summary>提示词（本体，不含质量词/触发词/包装词）</summary><div class="mediaActions"><button id="copyPrompt">📋 复制提示词</button></div><pre id="imageParameters" class="imageParameters"></pre></details><div id="modalStatus" class="status"></div></dialog>
+<dialog id="albumCollect" aria-labelledby="choiceTitle"><div class="album-title"><strong id="choiceTitle">加入画册</strong><button id="collectClose">✕</button></div><div id="collectList"></div><small id="choiceHint">引用原图，删除原图会同时移除画册引用。</small></dialog>
+<div id="galleryOriginal"><div class="album-row" id="looseFilter"><button data-gallery="loose">未分类</button></div><div id="gallery" class="galleryGrid"></div><p id="galleryEmpty" hidden>这里还没有画作。</p><div class="pagination"><button id="galleryPrevious">上一页</button><span id="galleryPageLabel"></span><button id="galleryNext">下一页</button></div></div></section>
+<dialog id="imageModal" class="imageModal" aria-label="画作大图"><div class="imageModalHeader"><span>画作预览</span><button id="closeImage" class="closeImage" aria-label="关闭大图">❌</button></div><img id="largeImage" class="largeImage" alt="画作大图"><div class="mediaActions"><button id="imageEdit">载入参数编辑</button><span class="png-export"><label title="仅清洗下载副本，图库原图保留生成参数"><input type="checkbox" id="largeDownloadToggle">清洗元数据</label><a id="largeDownload" download>下载原图</a><button type="button" id="largeDownloadClean" hidden>下载净图</button></span><button id="imageFavorite">收藏</button><button id="imageCollect">引用到画册</button><button id="imageMove">移动原图</button><button id="imageLock">🔒 锁定</button><button id="imageDelete">删除画作</button></div><details><summary>提示词（本体，不含质量词/触发词/包装词）</summary><div class="mediaActions"><button id="copyPrompt">📋 复制提示词</button></div><pre id="imageParameters" class="imageParameters"></pre></details><div id="modalStatus" class="status"></div></dialog>
 <dialog id="loraInfo" aria-labelledby="loraInfoTitle">
 <div class="local-head"><strong id="loraInfoTitle">LoRA · 本地信息</strong><button id="loraInfoClose">关闭</button></div>
 <p class="note">仅读取本地文件。已有 TXT 优先，缺失时使用元数据中的明确触发词。</p>
@@ -203,7 +206,7 @@ small{color:var(--muted)}
 <script src="/static/resolution.js?v=quick16"></script>
 <script src="/static/layout.js?v=whole16a"></script>
 <script src="/static/studio.js?v=kb-filter-2"></script>
-<script src="/static/app.js?v=canvas16a"></script>
-<script src="/static/media.js?v=links18a"></script>
-<script src="/static/albums.js?v=links18a"></script>
+<script src="/static/app.js?v=gallery19b"></script>
+<script src="/static/media.js?v=gallery19b"></script>
+<script src="/static/albums.js?v=gallery19b"></script>
 </body></html>

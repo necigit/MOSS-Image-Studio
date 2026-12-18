@@ -1,8 +1,8 @@
 (() => {
   const element = id => document.getElementById(id);
   const {api, post} = window.mossApi;
-  let view = 'workspace', imagePage = 1, worksPage = 1, scope = null, selected = null;
-  let galleryVersion = 0, worksVersion = 0, modalVersion = 0;
+  let view = 'workspace', imagePage = 1, scope = "all", selected = null;
+  let galleryVersion = 0, modalVersion = 0;
   // MOSS writes static RGB PNGs. Copy the encoded pixels verbatim, omitting
   // ancillary metadata and any data following IEND. Never fall back to the original.
   function cleanPng(buffer) {
@@ -92,9 +92,9 @@
     if(window.mossAlbums?.update())return;
     const version = ++galleryVersion;
     const parameters = new URLSearchParams({page: imagePage});
-    if (scope) parameters.set('conversation_id', scope.id);
+    parameters.set('filter',scope);
     const data = await api('/api/gallery?' + parameters);
-    if (version !== galleryVersion || view !== 'gallery') return;
+    if (version !== galleryVersion || view !== 'gallery' || element('galleryOriginal').hidden) return;
     imagePage = data.page;
     element('gallery').replaceChildren();
     for (const item of data.items) {
@@ -105,60 +105,16 @@
       card.append(title); element('gallery').append(card);
     }
     element('galleryEmpty').hidden = data.items.length > 0;
-    element('allImages').hidden=true;
-    element('galleryScope').hidden=!scope;
-    element('galleryScope').textContent = scope ? '工作簇：' + scope.title : '全部画作';
     pager('gallery', data);
-  }
-  async function loadWorks() {
-    const version = ++worksVersion;
-    const data = await api(`/api/works?page=${worksPage}`);
-    if (version !== worksVersion || view !== 'works') return;
-    worksPage = data.page;
-    element('worksGrid').replaceChildren();
-    for (const item of data.items) {
-      const card = document.createElement('article'); card.className = 'workCard';
-      if (item.cover) card.append(thumbnail(item.cover, item.title));
-      else { const empty = document.createElement('div'); empty.className = 'emptyCover'; empty.textContent = '尚无画作'; card.append(empty); }
-      const heading = document.createElement('h3'); heading.textContent = item.title; card.append(heading);
-      const count = document.createElement('small'); count.textContent = `${item.image_count} 张画作`; card.append(count);
-      const actions = document.createElement('div'); actions.className = 'mediaActions';
-      function action(label, callback) {
-        const button = document.createElement('button'); button.textContent = label;
-        button.onclick = async () => { button.disabled = true; try { await callback(); } catch (error) { message(error.message); } finally { button.disabled = false; } };
-        actions.append(button);
-      }
-      {
-        action('打开编辑', async () => { await window.mossWorkspace.open(item.id); await show('workspace'); });
-        action('查看画作', () => showGallery(item.id, item.title));
-        action('重命名', async () => {
-          const title = prompt('工作簇名称', item.title);
-          if (title === null) return;
-          await api(`/api/works/${item.id}`, {method: 'PATCH', body: JSON.stringify({title})});
-          await window.mossWorkspace.refresh(); await loadWorks();
-        });
-        action('删除', async () => {
-          if (!confirm(`将永久删除工作簇“${item.title}”和其中未锁定的画作，不可恢复。确定？`)) return;
-          await window.mossWorkspace.beforeDelete(item.id);
-          await api(`/api/works/${item.id}`, {method: 'DELETE'});
-          await window.mossWorkspace.deleted(item.id);
-          await loadWorks();
-        });
-      }
-      card.append(actions); element('worksGrid').append(card);
-    }
-    element('worksEmpty').hidden = data.items.length > 0;
-    pager('works', data);
   }
   async function show(next) {
     if (next !== view) await window.mossWorkspace.save();
     view = next;
     document.body.dataset.view = next;
     element('workspaceMain').hidden = next !== 'workspace';
-    element('worksPage').hidden = next !== 'works';
     element('galleryPage').hidden = next !== 'gallery';
     element('kbPage').hidden = next !== 'kb'; element('cartPage').hidden = next !== 'cart';
-    for (const name of ['works', 'gallery', 'kb', 'cart']) {
+    for (const name of ['gallery', 'kb', 'cart']) {
       element(name + 'Entry').setAttribute('aria-pressed', String(name === next));
     }
     element('drawEntry').setAttribute('aria-pressed', String(next === 'workspace'));
@@ -166,12 +122,10 @@
     message('');
     if (next === 'gallery') await loadGallery();
     else element('gallery').replaceChildren();
-    if (next === 'works') await loadWorks();
-    else element('worksGrid').replaceChildren();
   }
-  async function showGallery(id = null, title = '') {
-    window.mossAlbums?.reset();
-    scope = id ? {id, title} : null; imagePage = 1;
+  async function showGallery(filter='all') {
+    scope = filter; imagePage = 1;
+    window.mossAlbums.reset(filter);
     await show('gallery');
   }
   async function openImage(id) {
@@ -186,6 +140,8 @@
     element('largeImage').src = `/api/images/${folder}/${item.name}`;
     element('largeImage').alt = pure;
     element('imageParameters').textContent = pure;
+    element('imageFavorite').textContent=item.favorite?'★ 已收藏':'☆ 收藏';
+    element('imageCollect').hidden=!!item.temporary;
     element('largeDownload').href = element('largeImage').src;
     element('modalStatus').textContent = '';
     const lockBtn = element('imageLock');
@@ -206,6 +162,7 @@
   element('imageModal').addEventListener('close', () => {
     modalVersion++; selected = null;
     element('largeImage').removeAttribute('src');
+    element('largeImage').alt = '';
     element('imageParameters').textContent = '';
     element('largeDownload').removeAttribute('href');
   });
@@ -254,22 +211,31 @@
   };
   async function refresh() {
     if (view === 'gallery') await loadGallery();
-    if (view === 'works') await loadWorks();
   }
-  for (const name of ['works', 'gallery', 'kb', 'cart']) element(name + 'Entry').onclick = () => {
+  for (const name of ['gallery', 'kb', 'cart']) element(name + 'Entry').onclick = () => {
+    if(name==='gallery')window.mossAlbums.reset('shelf');
     show(name).catch(error => message(error.message));
   };
   element('drawEntry').onclick = () => show('workspace').catch(error => message(error.message));
-  for (const prefix of ['gallery', 'works']) {
-    for (const [direction, step] of [['Previous', -1], ['Next', 1]]) element(prefix + direction).onclick = () => {
-      if (prefix === 'gallery') imagePage += step; else worksPage += step;
+  for (const [direction, step] of [['Previous', -1], ['Next', 1]]) {
+    element('gallery'+direction).onclick = () => {
+      imagePage += step;
       refresh().catch(error => message(error.message));
     };
   }
-  element('allImages').onclick = () => showGallery().catch(error => message(error.message));
-  element('currentImages').onclick = () => {
-    const current = window.mossWorkspace.current();
-    showGallery(current.id, current.title).catch(error => message(error.message));
+  element('imageFavorite').onclick = async () => {
+    const item=selected;
+    if(!item)return;
+    try {
+      const result=await window.mossApi.post('/api/gallery/'+item.job+'/favorite',{favorite:!item.favorite});
+      if(item!==selected)return;
+      item.favorite=result.favorite;
+      element('imageFavorite').textContent=item.favorite?'★ 已收藏':'☆ 收藏';
+      await refresh();
+    }catch(error){element('modalStatus').textContent=error.message;}
+  };
+  element('imageMove').onclick = () => {
+    if(selected)window.mossAlbums.move(selected).catch(error=>element('modalStatus').textContent=error.message);
   };
   window.mossMedia = {show, showGallery, openImage, refresh};
 })();

@@ -701,11 +701,11 @@ def conversations():
     with LOCK:
         if request.method == 'POST':
             cid = uuid.uuid4().hex
-            data = {'id': cid, 'title': str((request.json or {}).get('title') or '新画作')[:80], 'prompt': '', 'revision': 0, 'updated': time.time()}
+            data = {'id': cid, 'title': str((request.json or {}).get('title') or '新画册')[:60], 'temporary': (request.json or {}).get('temporary') is True, 'prompt': '', 'revision': 0, 'updated': time.time()}
             write(DATA / 'works' / (cid + '.json'), data)
             return jsonify(data)
         items = [read(path) for path in (DATA / 'works').glob('*.json')]
-        return jsonify(items=[{key: value[key] for key in ('id', 'title', 'updated')} for value in sorted(items, key=lambda item: item['updated'], reverse=True)])
+        return jsonify(items=[{key: value[key] for key in ('id', 'title', 'updated')} for value in sorted(items, key=lambda item: item['updated'], reverse=True) if not value.get('temporary')])
 
 
 @app.route('/api/conversations/<cid>', methods=['GET', 'PATCH'])
@@ -717,9 +717,10 @@ def detail(cid):
                 data['terms'] = knowledge.validate(request.json['terms'])
             if 'layout' in request.json:
                 data['layout'] = validate_board(request.json['layout'])
-            for key in ('prompt', 'title'):
-                if key in request.json:
-                    data[key] = str(request.json[key])
+            if 'title' in request.json:
+                data['title'] = topic_albums.text(request.json['title'],60,True)
+            if 'prompt' in request.json:
+                data['prompt'] = str(request.json['prompt'])
             data['revision'] += 1
             data['updated'] = time.time()
             write(path, data)
@@ -1986,6 +1987,20 @@ def run_worker(job, action, case_path, cond, output):
         raise RuntimeError(f'{action} 失败（exit {code}），查看任务日志')
 
 
+def trim_prefill():
+    """Run under the GPU lease, after all DiT consumers have finished."""
+    try:
+        files = [p for p in (SYS/'prefill').glob('*.pt') if p.is_file() and not p.is_symlink()]
+        if len(files) <= 200:
+            return
+        files.sort(key=lambda p:(p.stat().st_mtime_ns,p.name))
+        count = ((len(files)-200+49)//50)*50
+        for path in files[:count]:
+            path.unlink(missing_ok=True)
+    except OSError:
+        app.logger.warning('TE 缓存清理未完成，下次任务结束后重试', exc_info=True)
+
+
 def conditioning_paths(job, case):
     job_path = SYS / 'jobs' / (job['id'] + '.case.json')
     write(job_path, case)
@@ -2039,6 +2054,7 @@ def execute(job, case):
             with LOCK:
                 PROCESS = None
                 ACTIVE = None
+            trim_prefill()
             GPU.release()
 
 
@@ -2097,7 +2113,7 @@ def gallery():
         cid = request.args.get('conversation_id')
         if cid:
             valid_id(cid)
-        items = [item for item in media.images(DATA, OUTPUT) if not cid or item['conversation_id'] == cid]
+        items = ALBUMS.gallery(request.args.get('filter'),cid)
         return jsonify(media.paginate(items, request.args.get('page', 1)))
 
 
@@ -2204,7 +2220,7 @@ def album_render(frozen, rows, sizes, checkpoint, aid):
         CANCEL.clear()
         for row, size in zip(rows, sizes):
             job = {'id':uuid.uuid4().hex, 'status':'running','stage':'queued','created':time.time(),
-                   'seed':row['seed'],'conversation_id':None,'parent':None,'album':aid}
+                   'seed':row['seed'],'conversation_id':aid,'parent':None,'album':aid}
             if not checkpoint(row, job, 'encoding'):
                 return True
             case = dict(base,width=size[0],height=size[1],seed=row['seed'],album=aid)
@@ -2264,20 +2280,48 @@ def album_render(frozen, rows, sizes, checkpoint, aid):
             with LOCK:
                 ACTIVE=None
                 PROCESS=None
+            trim_prefill()
             GPU.release()
 
 
 ALBUMS = topic_albums.Albums(app, DATA/'albums', prepare_album, album_completion, album_render, _jid_file)
+ALBUMS.bind_gallery(OUTPUT, LOCK, lambda: ACTIVE is not None, write)
 
 
 @app.get('/api/gallery/<jid>')
 def image_details(jid):
-    jid = valid_id(jid)
-    path = _jid_file(jid, '.json')
-    if path is None or path.with_suffix('.png') is None or not path.with_suffix('.png').is_file():
-        raise ValueError('图片不存在')
-    value = read(path)
-    return jsonify(name=path.with_suffix('.png').name, locked=(path.parent.name == 'keeps'), **value)
+    with LOCK:
+        jid = valid_id(jid)
+        books,rows = ALBUMS.library()
+        if jid not in rows:
+            raise ValueError('图片不存在')
+        row = rows[jid]
+        value = read(row['path'])
+        value.update(name=jid+'.png',locked=row['locked'],favorite=row['star'],temporary=row['private'],
+                     conversation_id=row['owner'] if row['owner'] in books else None)
+        return jsonify(value)
+
+
+@app.post('/api/gallery/<jid>/favorite')
+def favorite_image(jid):
+    with LOCK:
+        jid = valid_id(jid)
+        path = _jid_file(jid,'.json')
+        if not path or not path.with_suffix('.png').is_file() or type(request.json.get('favorite')) is not bool:
+            raise ValueError('无效的收藏操作')
+        value = read(path)
+        value['favorite'] = request.json['favorite']
+        write(path,value)
+        return jsonify(favorite=value['favorite'])
+
+
+@app.post('/api/gallery/<jid>/move')
+def move_image(jid):
+    with LOCK:
+        if 'target' not in request.json or 'owner' not in request.json:
+            raise ValueError('请选择目标画册')
+        ALBUMS.move(valid_id(jid),request.json['target'],request.json['owner'])
+        return jsonify(ok=True)
 
 
 @app.post('/api/gallery/<jid>/lock')
@@ -2323,59 +2367,35 @@ def change_image(jid):
         path = _jid_file(jid, '.json')
         if path is None or path.parent.name == 'keeps':
             return jsonify(error='画作不存在或已锁定：请先解锁再删除'), 409
-        # 无回收站：删除即永久清除（缩略图一并清掉）
-        for suffix in ('.png',):
-            (path.parent / (jid + suffix)).unlink(missing_ok=True)
-        path.unlink(missing_ok=True)
-        for suffix in ('.webp', '.tmp'):
-            (DATA / '_system' / 'thumbnails' / (jid + suffix)).unlink(missing_ok=True)
+        books, rows = ALBUMS.library()
+        if jid not in rows:
+            raise ValueError('画作不存在')
+        if rows[jid]['owner'] in books:
+            ALBUMS.idle(books[rows[jid]['owner']])
+        ALBUMS.purge({jid}, books, rows)
     return jsonify(ok=True)
 
 
 @app.get('/api/works')
 def works():
     with LOCK:
-        rows = media.images(DATA, OUTPUT)
-        grouped = {}
-        for item in rows:
-            grouped.setdefault(item['conversation_id'], []).append(item)
+        books,rows = ALBUMS.library()
         items = []
-        for path in (DATA / 'works').glob('*.json'):
-            cluster = read(path)
-            pictures = grouped.get(cluster['id'], [])
-            items.append({'id': cluster['id'], 'title': cluster['title'], 'updated': cluster['updated'],
-                          'image_count': len(pictures), 'cover': pictures[0]['id'] if pictures else None})
+        for book in books.values():
+            if not book['temporary']:
+                a = ALBUMS.view(book,False,rows)
+                items.append(dict(id=a['id'],title=a['name'],updated=a['updated'],image_count=a['count'],cover=a['cover']))
         items.sort(key=lambda item: item['updated'], reverse=True)
-        return jsonify(media.paginate(items, request.args.get('page', 1)))
+        return jsonify(media.paginate(items,request.args.get('page',1)))
 
 
-@app.route('/api/works/<cid>', methods=['DELETE', 'PATCH'])
+@app.route('/api/works/<cid>', methods=['DELETE','PATCH'])
 def change_work(cid):
     with LOCK:
-        path, value = conversation(cid)
-        active = read(SYS / 'jobs' / (ACTIVE + '.json'), {}) if ACTIVE else {}
-        if active.get('conversation_id') == cid:
-            return jsonify(error='当前工作簇正在生图，请等待完成后操作'), 409
-        if request.method == 'DELETE':
-            # 无回收站：删除即永久清除——级联删本簇未锁定画作（锁定的在 keeps/ 免疫），再删簇
-            purged = 0
-            for jf in (OUTPUT / 'renders').glob('*.json'):
-                jv = read(jf)
-                if jv and jv.get('conversation_id') == cid:
-                    jf.with_suffix('.png').unlink(missing_ok=True)
-                    jf.unlink(missing_ok=True)
-                    purged += 1
-            path.unlink()
-            return jsonify(ok=True, purged=purged)
-        else:
-            title = str((request.json or {}).get('title', '')).strip()
-            if not title or len(title) > 80:
-                raise ValueError('工作簇名称须为 1–80 字')
-            value['title'] = title
-        value['revision'] += 1
-        value['updated'] = time.time()
-        write(path, value)
-    return jsonify(ok=True)
+        if request.method=='DELETE':
+            return jsonify(error='请在画册管理中确认保留或删除原图'),409
+        ALBUMS.rename(valid_id(cid), request.json.get('title'))
+        return jsonify(ok=True)
 
 
 @app.get('/api/images/<folder>/<name>')
@@ -2386,6 +2406,7 @@ def image(folder, name):
 
 
 if __name__ == '__main__':
+    trim_prefill()
     for path in (SYS / 'jobs').glob('*.json'):
         if path.name.endswith('.case.json'):
             continue

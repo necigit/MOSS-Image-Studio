@@ -1,5 +1,6 @@
 """Theme albums. One durable batch at a time per album; one active worker per service."""
 import json
+import hashlib
 import math
 import re
 import knowledge
@@ -101,13 +102,251 @@ class Albums:
         app.add_url_rule('/api/albums', 'album_index', self.index, methods=['GET','POST'])
         app.add_url_rule('/api/albums/<aid>', 'album_detail', self.detail, methods=['GET','POST'])
 
+    def bind_gallery(self, output, lock, generating, write):
+        # A work owns the draft. Its optional theme file uses the very same ID.
+        self.work = self.folder.parent/'works'
+        self.system = self.folder.parent/'_system'
+        self.output, self.lock, self.generating, self.write = output, lock, generating, write
+        self._cache = {}
+        for path in self.folder.glob('*.json'):
+            if re.fullmatch('[a-f0-9]{32}', path.stem) and not self.draft(path.stem).exists():
+                obj = self.read(path)
+                if obj['id'] != path.stem:
+                    raise ValueError('画册标识不匹配')
+                self.create_draft(obj)
+
+    @staticmethod
+    def read(path):
+        return json.loads(path.read_text(encoding='utf8'))
+
+    def draft(self, aid):
+        if not isinstance(aid, str) or not re.fullmatch('[a-f0-9]{32}', aid):
+            raise ValueError('无效画册')
+        return self.work/(aid+'.json')
+
+    def create_draft(self, obj, source=None):
+        draft = {k:v for k,v in (source or {}).items() if k in ('layout','terms','prompt')}
+        draft.setdefault('prompt', '')
+        draft.setdefault('terms', obj.get('settings',{}).get('terms',{}))
+        draft.update(id=obj['id'], title=obj['theme']['name'], revision=0,
+                     temporary=bool(obj.get('temporary')), updated=obj.get('updated',time.time()))
+        self.write(self.draft(obj['id']), draft)
+
+    def rename(self, aid, name):
+        path = self.draft(aid)
+        draft = self.read(path)
+        name = text(name, 60, True)
+        if draft['title'] != name:
+            draft.update(title=name, revision=draft['revision']+1, updated=time.time())
+            self.write(path, draft)
+
+    def catalog(self):
+        # Retain only list metadata, never cache a prompt, a full case or a thumbnail.
+        result = {}
+        for folder in ('renders','keeps'):
+            for path in (self.output/folder).glob('*.json'):
+                jid = path.stem
+                if not re.fullmatch('[a-f0-9]{32}',jid):
+                    continue
+                image = path.with_suffix('.png')
+                if not image.is_file():
+                    continue
+                if jid in result:
+                    raise ValueError('锁定目录与普通目录存在同名作品，请先核对')
+                stat = path.stat()
+                stamp = (folder,stat.st_mtime_ns,stat.st_size,image.stat().st_mtime_ns)
+                row = self._cache.get(jid)
+                if row is None or row['stamp'] != stamp:
+                    value = self.read(path)
+                    case = value.get('case',{})
+                    # Explicit moves, including a move to Unfiled, override provenance.
+                    owner = value.get('conversation_id') or (None if value.get('unassigned') else case.get('album'))
+                    row = dict(stamp=stamp, path=path, owner=owner, locked=folder=='keeps',
+                               favorite=value.get('favorite'), conditioning=value.get('conditioning'),
+                               seed=case.get('seed'),width=case.get('width'),height=case.get('height'))
+                result[jid] = row
+        self._cache = result
+        return result
+
+    def library(self):
+        books = {p.stem:self.load(p.stem) for p in self.work.glob('*.json')
+                 if re.fullmatch('[a-f0-9]{32}',p.stem)}
+        stars = {jid for a in books.values() for jid in a['stars']}
+        rows = self.catalog()
+        for jid,row in rows.items():
+            book = books.get(row['owner'],{})
+            row['private'] = book.get('temporary',False)
+            row['star'] = row['favorite'] if row['favorite'] is not None else jid in stars
+        return books, rows
+
+    def gallery(self, mode, cid):
+        books, rows = self.library()
+        items = []
+        for jid,r in rows.items():
+            owner = r['owner'] if r['owner'] in books else None
+            if r['private'] or (cid and owner != cid):
+                continue
+            if (mode=='stars' and not r['star']) or (mode=='locked' and not r['locked']) or (mode=='loose' and owner):
+                continue
+            title = books[owner]['theme']['name'] if owner else '未分类'
+            items.append(dict(id=jid,name=jid+'.png',conversation_id=owner,locked=r['locked'],
+                              title=('🔒 ' if r['locked'] else '')+title, favorite=r['star'],
+                              created=r['stamp'][-1]/1e9,seed=r['seed'],width=r['width'],height=r['height']))
+        return sorted(items, key=lambda i:(i['created'],i['id']), reverse=True)
+
+    def available(self, book, rows):
+        aid = book['id']
+        refs = set(book['pictures'])
+        return sorted((jid for jid,r in rows.items() if r['owner']==aid or
+                       (jid in refs and not r['private'])), key=lambda j:rows[j]['stamp'][-1], reverse=True)
+
+    def idle(self, obj):
+        if (self.running==obj['id'] or self.generating() or
+                (obj.get('batch') or {}).get('status') in BUSY | {'paused','ready'}):
+            raise ValueError('请等待生图结束，并完成或取消画册队列')
+
+    def detach(self, book, ids):
+        changed = False
+        for field in ('pictures','stars'):
+            if ids.intersection(book[field]):
+                book[field] = [i for i in book[field] if i not in ids]
+                changed = True
+        if book.get('cover') in ids:
+            book.pop('cover')
+            changed = True
+        if changed:
+            self.save(book)
+
+    def set_owner(self, row, target):
+        path = row['path']
+        value = self.read(path)
+        value.update(conversation_id=target, unassigned=not target, favorite=row['star'])
+        self.write(path,value)
+
+    def picture(self, obj, op, body):
+        books, rows = self.library()
+        jid, aid = body.get('job'), obj['id']
+        if not isinstance(jid,str) or jid not in rows:
+            raise ValueError('找不到画作')
+        r = rows[jid]
+        if op=='add':
+            if r['private'] and r['owner']!=aid:
+                raise ValueError('临时画作请先移入普通画册')
+            if jid not in obj['pictures'] and r['owner']!=aid:
+                obj['pictures'].append(jid)
+        elif jid not in self.available(obj,rows):
+            raise ValueError('画作已移出')
+        elif op=='cover':
+            obj['cover']=jid
+        elif op=='star':
+            data=self.read(r['path'])
+            data['favorite']=not r['star']
+            self.write(r['path'],data)
+            obj['stars']=[x for x in obj['stars'] if x!=jid]
+            if data['favorite']:
+                obj['stars'].append(jid)
+        elif op=='remove':
+            if r['owner']==aid:
+                self.idle(obj)
+                if obj['temporary']:
+                    raise ValueError('临时画作请明确选择移入的画册')
+                self.set_owner(r,None)
+            self.detach(obj,{jid})
+        self.save(obj)
+
+    def move(self, jid, target, previous):
+        books, rows = self.library()
+        if jid not in rows or (target is not None and (not isinstance(target,str) or target not in books)):
+            raise ValueError('画作或目标画册已不存在')
+        row = rows[jid]
+        owner = row['owner'] if row['owner'] in books else None
+        if previous!=owner:
+            raise ValueError('归属已变化，请刷新')
+        if owner==target:
+            return
+        if owner:
+            self.idle(books[owner])
+        if target:
+            self.idle(books[target])
+        self.set_owner(row,target)
+        if owner:
+            self.detach(books[owner],{jid})
+
+    def purge(self, ids, books, rows):
+        if not ids:
+            return
+        if self.generating() or self.running or any(rows[j]['locked'] for j in ids):
+            raise ValueError('生图中或画作已锁定')
+        for book in books.values():
+            self.detach(book,ids)
+        remaining = {r['conditioning'] for j,r in rows.items() if j not in ids}
+        held = any((a.get('batch') or {}).get('status') in BUSY | {'paused','ready'} for a in books.values())
+        for jid in ids:
+            path = rows[jid]['path']
+            path.with_suffix('.png').unlink()
+            path.unlink()
+            for suffix in ('.json','.case.json','.log'):
+                (self.system/'jobs'/(jid+suffix)).unlink(missing_ok=True)
+            for suffix in ('.webp','.tmp'):
+                (self.system/'thumbnails'/(jid+suffix)).unlink(missing_ok=True)
+            h = rows[jid]['conditioning']
+            if not held and h not in remaining and isinstance(h,str) and re.fullmatch('[a-f0-9]{64}',h):
+                (self.system/'prefill'/(h+'.pt')).unlink(missing_ok=True)
+
+    def manage(self, obj, op, body):
+        aid = obj['id']
+        draft = self.draft(aid)
+        if op=='rename':
+            self.rename(aid,body.get('name'))
+            obj['theme']['name']=self.read(draft)['title']
+            self.save(obj)
+            return jsonify(self.view(obj))
+        if op=='clone':
+            copy = {k:obj[k] for k in ('theme','settings','reference','temporary')}
+            copy.update(id=key(), pictures=[],stars=[],history=[])
+            copy['theme']=dict(obj['theme'],name=obj['theme']['name'][:55]+' · 副本')
+            self.create_draft(copy,self.read(draft))
+            self.save(copy)
+            return jsonify(self.view(copy))
+        self.idle(obj)
+        books, rows = self.library()
+        owned = {j for j,r in rows.items() if r['owner']==aid}
+        locked = {j for j in owned if rows[j]['locked']}
+        refs = {j for a in books.values() if a['id']!=aid for j in a['pictures']}
+        impact = dict(owned=len(owned), locked=len(locked), linked=len(set(obj['pictures']).intersection(rows)-owned),
+                      shared=len((owned-locked)&refs), purge=len(owned-locked))
+        state = [aid, obj['updated'], sorted(owned),sorted(locked),impact]
+        impact['token'] = hashlib.sha256(json.dumps(state).encode()).hexdigest()
+        if op=='impact':
+            return jsonify(impact)
+        if body.get('token')!=impact['token'] or body.get('policy') not in ('keep','purge'):
+            raise ValueError('画册内容已变化，请重新确认')
+        deleting = owned-locked if body['policy']=='purge' else set()
+        self.purge(deleting,books,rows)
+        for j in owned-deleting:
+            self.set_owner(rows[j],None)
+        (self.folder/(aid+'.json')).unlink(missing_ok=True)
+        draft.unlink()
+        return jsonify(ok=True, deleted=sorted(deleting))
+
+
     def load(self, aid):
-        try:
-            if uuid.UUID(hex=aid).hex != aid:
-                raise ValueError()
-            obj = json.loads((self.folder/(aid+'.json')).read_text(encoding='utf8'))
-        except (FileNotFoundError, ValueError):
-            raise ValueError('找不到主题画册') from None
+        path = self.draft(aid)
+        if not path.exists():
+            raise ValueError('画册不存在或已删除')
+        work = self.read(path)
+        meta = self.folder/(aid+'.json')
+        if meta.exists():
+            obj = self.read(meta)
+            if obj['id'] != aid:
+                raise ValueError('画册标识不匹配')
+        else:
+            obj = dict(id=aid,updated=work['updated'],pictures=[],stars=[],history=[],reference='',
+                       settings={'terms':work.get('terms',{})},
+                       theme=dict(fixed='',vary='',optional='',pixels='1',ratio='auto'))
+        obj['theme']['name'] = work['title']
+        obj['updated'] = max(obj['updated'],work['updated'])
+        obj['temporary'] = work.get('temporary',False)
         b = obj.get('batch')
         if b and b['status'] in BUSY and self.running != aid:
             # A crash between saving the image and advancing the queue must not duplicate it.
@@ -130,13 +369,20 @@ class Albums:
         tmp.write_text(json.dumps(obj,ensure_ascii=False), encoding='utf8')
         tmp.replace(path)
 
-    def view(self, obj, full=True):
+    def view(self, obj, full=True, rows=None):
+        if rows is None:
+            _, rows = self.library()
         b = obj.get('batch')
-        result = {**obj['theme'], 'id':obj['id'], 'updated':obj['updated']}
-        pictures = [jid for jid in reversed(obj['pictures']) if self.locate(jid,'.png')]
-        result.update(count=len(pictures),cover=pictures[0] if pictures else None)
+        result = {**obj['theme'], 'id':obj['id'], 'updated':obj['updated'], 'temporary':obj['temporary']}
+        pictures = self.available(obj,rows)
+        cover = obj.get('cover')
+        if cover not in pictures:
+            cover = pictures[0] if pictures else None
+        result.update(count=len(pictures),cover=None if obj['temporary'] else cover)
         if full:
-            result.update(pictures=pictures, stars=obj['stars'], settings=obj['settings'],
+            result.update(pictures=pictures, stars=[j for j in pictures if rows[j]['star']], settings=obj['settings'],
+                          owned=[j for j in pictures if rows[j]['owner']==obj['id']],
+                          locked=[j for j in pictures if rows[j]['locked']],
                           reference=obj.get('reference',''))
         if b:
             rows=b['rows']
@@ -152,11 +398,14 @@ class Albums:
     def index(self):
         with self.lock:
             if request.method=='GET':
-                items=[self.view(self.load(p.stem),False) for p in self.folder.glob('*.json')]
+                books,rows=self.library()
+                temporary=request.args.get('temporary')=='1'
+                items=[self.view(a,False,rows) for a in books.values() if a['temporary']==temporary]
                 return jsonify(items=sorted(items,key=lambda a:-a['updated']))
             body=request.get_json()
-            obj=dict(id=key(),pictures=[],stars=[],history=[])
+            obj=dict(id=key(),pictures=[],stars=[],history=[],temporary=body.get('temporary') is True)
             self.configure(obj,body)
+            self.create_draft(obj)
             self.save(obj)
             return jsonify(self.view(obj))
 
@@ -202,22 +451,11 @@ class Albums:
                 if op!='cancel' or not b or b['status'] not in ('paused','ready'):
                     raise ValueError('当前任务不能执行该操作')
                 b.update(status='cancelled',message='已取消剩余任务')
-            elif op in ('add','star','remove'):
-                jid=body.get('job','')
-                if not isinstance(jid,str) or len(jid)!=32 or any(c not in '0123456789abcdef' for c in jid):
-                    raise ValueError('无效画作')
-                if op=='add':
-                    if not self.locate(jid,'.png'):
-                        raise ValueError('图片不存在')
-                    if jid not in obj['pictures']:
-                        obj['pictures'].append(jid)
-                elif jid in obj['pictures']:
-                    if op=='remove':
-                        obj['pictures'].remove(jid)
-                    if jid in obj['stars']:
-                        obj['stars'].remove(jid)
-                    elif op=='star':
-                        obj['stars'].append(jid)
+            elif op in ('rename','clone','impact','delete'):
+                return self.manage(obj,op,body)
+            elif op in ('add','star','remove','cover'):
+                self.picture(obj,op,body)
+                return jsonify(self.view(obj))
             elif op in ('resume','retry'):
                 if not b or (op=='resume' and b['status'] not in ('paused','ready')) or (
                         op=='retry' and b['status']!='finished'):
@@ -235,6 +473,7 @@ class Albums:
                 if b and b['status'] in BUSY | {'paused','ready'}:
                     raise ValueError('请先完成或取消现有批次')
                 self.configure(obj,body)
+                self.rename(aid,obj['theme']['name'])
                 if op!='save':
                     count=body.get('count')
                     if type(count) is not int or not 1<=count<=20:

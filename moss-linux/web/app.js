@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 let cid = localStorage.getItem('moss-conversation'), result = null, active = null, busy = false;
-let currentTitle = '当前工作簇';
+let currentTitle = '当前画册';
 let samplingProfile = 'default', priorCfg = null;
 async function api(path, options = {}) {
   const response = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...options});
@@ -181,27 +181,9 @@ async function list() {
   const {items} = await api('/api/conversations');
   const current = items.find(item => item.id === cid);
   if (current) currentTitle = current.title;
-  $('conversations').replaceChildren();
-  for (const item of items) {
-    const row = document.createElement('div'); row.className = 'conversationRow';
-    const button = document.createElement('button');
-    button.className = 'conversation' + (item.id === cid ? ' selected' : '');
-    button.textContent = item.title;
-    button.onclick = async () => { try { await savePrompt(); await load(item.id); } catch (error) { showError(error); } };
-    const remove = document.createElement('button');
-    remove.className = 'conversationDelete'; remove.textContent = '×';
-    remove.title = '删除工作簇'; remove.setAttribute('aria-label', '删除工作簇：' + item.title);
-    remove.onclick = async () => {
-      if (!confirm(`将永久删除工作簇“${item.title}”和其中未锁定的画作，不可恢复。确定？`)) return;
-      remove.disabled = true;
-      try {
-        await window.mossWorkspace.beforeDelete(item.id);
-        await api(`/api/works/${item.id}`, {method: 'DELETE'});
-        await window.mossWorkspace.deleted(item.id);
-      } catch (error) { showError(error); remove.disabled = false; }
-    };
-    row.append(button, remove); $('conversations').append(row);
-  }
+  const button=$('currentAlbum');
+  button.textContent=current ? currentTitle : '临时画册';
+  button.title=current ? '打开画册 · '+currentTitle : '打开临时画册';
 }
 function showError(error) {
   const message = error.message || String(error);
@@ -214,7 +196,8 @@ async function load(id) {
   const data = await api(`/api/conversations/${id}`);
   cid = id;
   currentTitle = data.title;
-  localStorage.setItem('moss-conversation', id);
+  if(data.temporary)localStorage.removeItem('moss-conversation');
+  else localStorage.setItem('moss-conversation', id);
   $('prompt').value = data.prompt;
   window.mossLayout.load(data.layout);
   window.mossStudio?.load(data.terms);
@@ -222,7 +205,7 @@ async function load(id) {
   await list();
 }
 async function create() {
-  const data = await post('/api/conversations', {title: '新画作'});
+  const data = await post('/api/conversations', {title: '新画册'});
   await load(data.id);
 }
 async function savePrompt() {
@@ -1045,7 +1028,9 @@ $('animeTerms').onchange = async () => {
     const modelLabel = /_sft_/i.test(modelPath) ? 'MOSS SFT' : /_base_/i.test(modelPath) ? 'MOSS Base' : 'MOSS';
     status('health', health.ok ? `${modelLabel} · 模型就绪` : '模型缺失，请检查服务配置');
     try { const cfg0 = await api('/api/config'); applyAccel(Boolean(cfg0.accel)); applyAnime(Boolean(cfg0.anime_terms)); } catch (error) { /* 开关回退为服务端实际值，下次交互再同步 */ }
-    if (cid) { try { await load(cid); } catch { await create(); } } else await create();
+    const {items}=await api('/api/conversations');
+    const initial=items.find(item=>item.id===cid)||items[0];
+    if(initial)await load(initial.id);else await create();
     active = health.active || localStorage.getItem('moss-job');
     if (active) { $('generate').disabled = true; $('cancel').disabled = false; $('log').href = `/api/jobs/${active}/log`; $('log').hidden = false; poll(); }
   } catch (error) { showError(error); }
