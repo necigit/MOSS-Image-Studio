@@ -25,6 +25,12 @@
 
 ![区域画布](docs/images/region-canvas.jpg)
 
+**主题画册**——设定必须保留 / 自由变化 / 可选元素三段主题条件，整批抽卡连续出图；离开页面队列照跑：
+
+| 画册队列与抽卡结果 | 主题条件 |
+| --- | --- |
+| ![主题画册队列](docs/images/album-queue.jpg) | ![主题条件](docs/images/album-topic.jpg) |
+
 | 美学扩写 | 风格拉取 | 梗图创作 |
 | --- | --- | --- |
 | ![美学扩写](docs/images/aesthetic-expand.jpg) | ![风格拉取](docs/images/style-pull.jpg) | ![梗图创作](docs/images/meme-create.jpg) |
