@@ -43,3 +43,10 @@ Aquatic Architecture.mp3
 
 # 本地演示视频
 演示视频.mp4
+
+# Only the distributed character portraits belong in Git.
+!**/library/characters/
+**/library/characters/*
+!**/library/characters/catalog/
+**/library/characters/catalog/*
+!**/library/characters/catalog/*.webp

@@ -44,3 +44,10 @@ input/
 !**/library/README.md
 !**/library/characters_index.json
 !**/library/artists_index.json
+
+# Only the distributed character portraits belong in Git.
+!**/library/characters/
+**/library/characters/*
+!**/library/characters/catalog/
+**/library/characters/catalog/*
+!**/library/characters/catalog/*.webp

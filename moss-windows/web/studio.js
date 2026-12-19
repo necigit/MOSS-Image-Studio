@@ -99,7 +99,7 @@
     assignSlots(characters(),20); assignSlots(loras(),3); updatePeople();
     const list = element('cartList'); list.replaceChildren();
     element('termsEnabled').checked = state.enabled;
-    element('includeWork').checked = state.include_work;
+    state.include_work = true;
     element('fullTags').checked = state.full_tags;
     headline();
     element('cartCount').textContent = state.items.length ? `已加载 ${state.items.length} 条条件${state.enabled ? '' : '（停用）'}` : '未加载条件';
@@ -344,7 +344,7 @@
     page = target; loadKB();
   };
   element('kbJumpInput').onkeydown = event => { if (event.key === 'Enter') element('kbJumpGo').click(); };
-  for (const [id, key] of [['termsEnabled', 'enabled'], ['includeWork', 'include_work'], ['fullTags', 'full_tags']]) element(id).onchange = () => { state[key] = element(id).checked; renderCart(); changed(); };
+  for (const [id, key] of [['termsEnabled', 'enabled'], ['fullTags', 'full_tags']]) element(id).onchange = () => { state[key] = element(id).checked; renderCart(); changed(); };
   element('clearTerms').onclick = () => { state.items = []; renderCart(); changed(); };
   element('addTerm').onclick = () => {
     const key = element('customTerm').value.trim();

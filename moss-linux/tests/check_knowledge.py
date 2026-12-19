@@ -77,14 +77,33 @@ class KnowledgeChecks(unittest.TestCase):
         self.assertIn('@foo (bar)', prompt)
         self.assertIn('Strong visual emphasis', prompt)
         self.assertIn('Subtle visual presence', prompt)
-        self.assertIn('blue hair', prompt)
+        self.assertNotIn('blue hair', prompt)
+        self.assertIn('test series', prompt)
         self.assertNotIn('watercolor', prompt)
         self.assertNotIn(':1.8)', prompt)
         self.assertNotIn('1.8::', prompt)
         self.assertNotIn('1girl', prompt)
         self.assertEqual(knowledge.compose('Original', dict(state, enabled=False)), 'Original')
         self.assertIn('NOT token multipliers', knowledge.context(state))
-        self.assertNotIn('from test series', knowledge.compose('Portrait', dict(state, include_work=False)))
+        self.assertIn('test series', knowledge.compose('Portrait', dict(state, include_work=False)))
+        full = knowledge.compose('Portrait', dict(state, full_tags=True))
+        self.assertIn('test series, 1girl, blue hair, green eyes', full)
+        self.assertNotIn('solo', full)
+
+    def test_bundled_portraits(self):
+        library = ROOT / 'library'
+        rows = json.loads((library / 'characters_index.json').read_bytes())
+        self.assertEqual(len(rows), len({r['slug'] for r in rows}))
+        for row in rows:
+            self.assertTrue(row['copyright'])
+            self.assertNotIn('solo', [t.strip().casefold() for t in row['tags']])
+            if not row.get('thumb'):
+                continue
+            thumb = (library / row['thumb']).resolve()
+            self.assertTrue(thumb.is_relative_to(library.resolve()) and thumb.is_file())
+            with Image.open(thumb) as im:
+                self.assertEqual(im.format, 'WEBP')
+                self.assertFalse(im.getexif())
 
     def test_invalid_state_and_thumbnail_traversal(self):
         for value in ({'items': 'wrong'}, {'items': [{'kind': 'lora', 'key': 'wrong', 'weight': -4.1}]},
@@ -100,7 +119,7 @@ class KnowledgeChecks(unittest.TestCase):
 
     def test_state_saved_and_used_in_expansion(self):
         conv = self.client.post('/api/conversations', json={}).json
-        terms = {'items': [{'kind': 'character', 'key': 'hero_24', 'weight': 1.8}]}
+        terms = {'items': [{'kind': 'character', 'key': 'hero_24', 'weight': 1.8}], 'full_tags': True}
         response = self.client.patch('/api/conversations/' + conv['id'], json={'terms': terms})
         self.assertEqual(response.status_code, 200)
         with patch.object(server, 'config', return_value={'model': 'deepseek-flash'}), \

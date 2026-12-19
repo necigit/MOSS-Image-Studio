@@ -150,7 +150,7 @@ def validate(value):
             elif kind == 'character':
                 raise ValueError('最多选择 20 位人物')
             # Preserve legacy workspaces with >3 LoRAs; albums validate their own cap.
-    return {'items': items, 'include_work': bool(value.get('include_work', True)),
+    return {'items': items, 'include_work': True,
             'full_tags': bool(value.get('full_tags', False)), 'enabled': bool(value.get('enabled', True))}
 
 
@@ -177,10 +177,11 @@ def describe(state, include_artists=True):
         text = ('@' + name.lstrip('@')) if item['kind'] == 'artist' else name.replace('_', ' ')
         details = []
         if item['kind'] == 'character':
-            if state['include_work'] and record.get('copyright'):
-                details.append('from ' + record['copyright'].replace('_', ' '))
-            tags = [tag for tag in record.get('tags', []) if tag not in ('1girl', '1boy', 'solo')]
-            details.extend(tags[:48 if state['full_tags'] else 12])
+            work = (record.get('copyright') or '').replace('_', ' ').strip()
+            if work:
+                details.append(work)
+            if state['full_tags']:
+                details.extend(t for t in record.get('tags') or [] if t.strip().casefold() != 'solo')
         result.append({'kind': item['kind'], 'text': text, 'details': ', '.join(details),
                        'emphasis': emphasis(item['weight'])})
     return result

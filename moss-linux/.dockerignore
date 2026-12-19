@@ -16,3 +16,8 @@ config.json
 library/*
 !library/characters_index.json
 !library/artists_index.json
+!library/characters/
+library/characters/*
+!library/characters/catalog/
+library/characters/catalog/*
+!library/characters/catalog/*.webp

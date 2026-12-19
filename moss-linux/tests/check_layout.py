@@ -105,9 +105,14 @@ class LayoutChecks(unittest.TestCase):
         editor['scene'] = {'relation': '@03 holds the gear.', 'links': {'3': 'violet'}}
         terms = {'items': [{'kind': 'character', 'key': 'violet', 'slot': 3},
                            {'kind': 'character', 'key': 'unused', 'slot': 1}]}
-        records = {'violet': {'trigger': 'Violet', 'tags': ['red coat']},
+        records = {'violet': {'trigger': 'Violet', 'copyright': 'test_series', 'tags': ['red coat']},
                    'unused': {'trigger': 'Unused', 'tags': ['green coat']}}
         with patch.object(server.knowledge, 'index', return_value=records):
+            light = json.loads(server.compile_board(editor, terms=terms)[1])
+            self.assertIn('Violet', light['items'][0]['caption'])
+            self.assertIn('test series', light['items'][0]['caption'])
+            self.assertNotIn('red coat', str(light))
+            terms['full_tags'] = True
             result = json.loads(server.compile_board(editor, terms=terms)[1])
             self.assertIn('Violet holds the gear', result['summary']['caption'])
             self.assertIn('red coat', result['items'][0]['caption'])
