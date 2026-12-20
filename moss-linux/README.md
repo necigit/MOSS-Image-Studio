@@ -11,7 +11,7 @@
 - `models/accel_lora/`（推荐）：4 步加速 LoRA（推荐 **lvladikov**：<https://huggingface.co/lvladikov/MOSS-SFT-Distill-4step-LoRA>，详见 [models/accel_lora/README.md](models/accel_lora/README.md)）
 - `models/lora/`（可选）：常规 LoRA 及同名 `.txt` 扳机词 / 预览图
 
-[人物图鉴](library/)里有 3,758 位人物，其中 2,793 位配有预览图。可以搜名字、作品或外观关键词。
+[人物图鉴](library/)里有 3,757 位人物，每人都有一张预览图。可以搜名字、作品或外观关键词。
 
 ## 2. 方式一：Docker Compose（推荐）
 
