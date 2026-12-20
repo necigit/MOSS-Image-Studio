@@ -8,7 +8,7 @@ const window = dom.window, document = window.document;
 const element = id => document.getElementById(id);
 const cid = 'a'.repeat(32), calls = [];
 let stored = {id: cid, title: 'Cluster', prompt: '', messages: []};
-let workTrashCount = 1;
+let selection;
 const pictures = Array.from({length: 25}, (_, index) => ({id: index.toString(16).padStart(32, '0'), title: 'Cluster', width: 1024, height: 1024, conversation_id: cid, trashed: false}));
 window.confirm = () => true;
 window.prompt = () => 'Renamed';
@@ -26,6 +26,11 @@ window.fetch = async (url, options = {}) => {
   else if (pathname.startsWith('/api/conversations/')) {
     if (options.body) stored = {...stored, ...JSON.parse(options.body)};
     result = stored;
+  } else if (pathname === '/api/albums') {
+    result = {items:[{id:cid, name:'Cluster', count:25}]};
+  } else if (pathname === '/api/gallery/bulk') {
+    selection = JSON.parse(options.body);
+    result = {ok:true,count:selection.items.length};
   } else if (pathname === '/api/gallery') {
     const rows = pictures.filter(item => item.trashed === (target.searchParams.get('trash') === '1'));
     const pages = Math.max(1, Math.ceil(rows.length / 12));
@@ -36,17 +41,8 @@ window.fetch = async (url, options = {}) => {
     if (options.method === 'DELETE') item.trashed = true;
     if (options.method === 'PATCH') item.trashed = false;
     result = {...item, job: id, name: id + '.png', case: {prompt: 'A test cup', seed: 123, width: 1024, height: 1024, slg: true}};
-  } else if (pathname === '/api/works/trash/empty') {
-    assert.equal(options.method, 'POST');
-    assert.deepEqual(JSON.parse(options.body), {confirm: true});
-    result = {ok: true, works: workTrashCount, images: 3};
-    workTrashCount = 0;
-  } else if (pathname === '/api/works') {
-    const trashed = target.searchParams.get('trash') === '1';
-    const total = trashed ? workTrashCount : 1;
-    result = {items: total ? [{id: cid, title: 'Cluster', cover: pictures[0].id, image_count: 25, trashed}] : [], page: 1, pages: 1, total};
   }
-  return {ok: true, json: async () => result};
+  return {ok: true, text: async () => JSON.stringify(result), json: async () => result};
 };
 for (const script of document.querySelectorAll('script[src]')) window.eval(fs.readFileSync(path.join(root, 'web', path.basename(new URL(script.src).pathname)), 'utf8'));
 const settle = async () => { for (let index = 0; index < 5; index++) await new Promise(resolve => setImmediate(resolve)); };
@@ -54,9 +50,6 @@ const settle = async () => { for (let index = 0; index < 5; index++) await new P
   await settle();
   assert.equal(calls.some(url => url.startsWith('/api/gallery')), false);
   assert.equal(document.querySelectorAll('#gallery img').length, 0);
-  assert.equal(document.querySelectorAll('.conversationDelete').length, 1);
-  document.querySelector('.conversationDelete').click(); await settle();
-  assert.ok(calls.includes('/api/works/' + cid));
   element('settings').click(); await settle();
   assert.equal(element('dialog').open, true);
   assert.ok(![...element('model').options].some(option => /pro/i.test(option.value)));
@@ -68,6 +61,8 @@ const settle = async () => { for (let index = 0; index < 5; index++) await new P
   element('closeSettings').click();
   element('galleryEntry').click(); await settle();
   assert.equal(element('workspaceMain').hidden, true);
+  assert.equal(document.querySelectorAll('#albumShelf button').length, 1);
+  element('albumAll').click(); await settle();
   assert.equal(document.querySelectorAll('#gallery img').length, 12);
   assert.ok([...document.querySelectorAll('#gallery img')].every(image => image.src.endsWith('/thumbnail')));
   assert.equal(element('galleryPageLabel').textContent, '1 / 3 页 · 25 张');
@@ -86,33 +81,19 @@ const settle = async () => { for (let index = 0; index < 5; index++) await new P
   assert.equal(element('seed').value, '123');
   assert.equal(document.querySelectorAll('#gallery img').length, 0);
   element('galleryEntry').click(); await settle();
-  document.querySelector('#gallery button').click(); await settle();
-  element('imageDelete').click(); await settle();
-  assert.equal(pictures.filter(item => item.trashed).length, 1);
-  element('galleryTrash').checked = true; element('galleryTrash').dispatchEvent(new window.Event('change')); await settle();
-  assert.equal(document.querySelectorAll('#gallery img').length, 1);
-  document.querySelector('#gallery button').click(); await settle();
-  element('imageRestore').click(); await settle();
-  assert.equal(pictures.filter(item => item.trashed).length, 0);
-  element('worksEntry').click(); await settle();
-  assert.equal(element('worksPage').hidden, false);
-  assert.equal(document.querySelectorAll('#worksGrid article').length, 1);
-  assert.equal(element('emptyWorksTrash').hidden, true);
-  element('worksTrash').checked = true;
-  element('worksTrash').dispatchEvent(new window.Event('change')); await settle();
-  assert.equal(element('emptyWorksTrash').hidden, false);
-  assert.equal(element('emptyWorksTrash').disabled, false);
-  window.confirm = () => false;
-  element('emptyWorksTrash').click(); await settle();
-  assert.equal(calls.includes('/api/works/trash/empty'), false);
-  window.confirm = text => { assert.ok(text.includes('无法恢复')); assert.ok(text.includes('不只是当前页')); return true; };
-  element('emptyWorksTrash').click(); await settle();
-  assert.equal(calls.filter(url => url === '/api/works/trash/empty').length, 1);
-  assert.equal(element('emptyWorksTrash').disabled, true);
-  assert.equal(document.querySelectorAll('#worksGrid article').length, 0);
-  assert.ok(element('mediaStatus').textContent.includes('永久删除 1 个工作簇'));
+  element('albumAll').click(); await settle();
+  const tools = element('pictureSelection');
+  tools.children[0].click(); tools.children[1].click();
+  element('galleryNext').click(); await settle();
+  document.querySelector('#gallery button').click();
+  tools.children[3].click();
+  element('collectList').firstChild.click(); await settle();
+  assert.equal(selection.op,'star');
+  assert.equal(selection.items.length,13);
+  assert.equal(new Set(selection.items.map(i=>i.id)).size,13);
+  assert.ok(selection.items.every(i=>i.owner===cid));
   const ids = [...document.querySelectorAll('[id]')].map(item => item.id);
   assert.equal(new Set(ids).size, ids.length);
-  console.log('Media DOM checks passed: no startup gallery, 12 thumbnails, pagination, modal close/release, edit loading, trash/restore, separate work entry');
+  console.log('Media DOM checks passed: no startup gallery, 12 thumbnails, pagination, modal close/release, edit loading, album shelf and cross-page selection');
   window.close();
 })().catch(error => { console.error(error); window.close(); process.exitCode = 1; });

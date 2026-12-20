@@ -263,6 +263,30 @@
   element('kbFamilyQ').oninput = () => renderFamilyList(element('kbFamilyQ').value);
   syncSeriesButton();
   const kbPageSize = () => window.innerWidth >= 1360 ? 40 : window.innerWidth >= 960 ? 36 : 16;
+  function versionGroup(card, versions, makeCard, selected) {
+    if (!versions?.length) return card;
+    const group=document.createElement("div");
+    group.style.cssText="min-width:0;display:flex;flex-direction:column;gap:4px";
+    const panel=document.createElement("details"), label=document.createElement("summary");
+    label.style.cssText="cursor:pointer;padding:7px 10px;font-size:13px;line-height:1.5";
+    label.textContent="服装与版本 · "+versions.length;
+    panel.style.cssText="min-width:0;max-width:100%";
+    panel.append(label);
+    for(const row of versions){
+      const child=makeCard(row);
+      const suffix=(row.slug||row.key).split("_(").slice(1).map(s=>s.replace(/\)$/,"").replaceAll("_"," "));
+      const title=document.createElement("strong");
+      title.textContent=suffix.join(" · ")||row.key||row.slug;
+      title.style.cssText="display:block;overflow-wrap:anywhere;font-size:13px";
+      if(!row.trigger?.includes("("+suffix[0]+")"))child.querySelector(".kb-body").prepend(title);
+      child.style.cssText="width:100%;margin-bottom:4px";
+      panel.append(child);
+      if(selected(row))panel.open=true;
+    }
+    card.style.width="100%";
+    group.append(card,panel);
+    return group;
+  }
   async function loadKB() {
     const current = ++version;
     element('kbStatus').textContent = '检索中…';
@@ -291,7 +315,7 @@
       element('kbPageLabel').textContent = `${page} / ${data.pages} 页 · ${data.total} 项`;
       element('kbPrevious').disabled = page <= 1; element('kbNext').disabled = page >= data.pages;
       element('kbList').replaceChildren();
-      for (const item of data.items) {
+      function makeCard(item) {
         const card = document.createElement('button'); card.className = 'kb-item';
         card.title = item.key;
         if (item.kind==='character') card.dataset.character=item.key;
@@ -317,7 +341,11 @@
           else { element('kbStatus').textContent = '最多选择 64 项'; return; }
           card.classList.toggle('selected', selected()); card.setAttribute('aria-pressed', String(selected())); renderCart(); changed();
         };
-        element('kbList').append(card);
+        return card;
+      }
+      for (const item of data.items) {
+        const selected = v => state.items.some(i => i.kind === 'character' && i.key === v.key);
+        element('kbList').append(versionGroup(makeCard(item), item.versions, makeCard, selected));
       }
       updatePeople();
       element('kbStatus').textContent = kind === 'lora'

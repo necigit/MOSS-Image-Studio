@@ -2411,6 +2411,8 @@ def album_render(frozen, rows, sizes, checkpoint, aid):
 
 ALBUMS = topic_albums.Albums(app, DATA/'albums', prepare_album, album_completion, album_render, _jid_file)
 ALBUMS.bind_gallery(OUTPUT, LOCK, lambda: ACTIVE is not None, write)
+ALBUMS.protect = lambda ids: _protect_images(ids)
+ALBUMS.active_owner = lambda: _inflight()[0].get("conversation_id")
 
 
 @app.get('/api/gallery/<jid>')
@@ -2431,6 +2433,7 @@ def image_details(jid):
 def favorite_image(jid):
     with LOCK:
         jid = valid_id(jid)
+        _protect_images({jid})
         path = _jid_file(jid,'.json')
         if not path or not path.with_suffix('.png').is_file() or type(request.json.get('favorite')) is not bool:
             raise ValueError('无效的收藏操作')
@@ -2454,28 +2457,120 @@ def lock_image(jid):
     """画廊锁定：true=迁入 keeps/（删除免疫），false=迁回 renders/。"""
     with LOCK:
         jid = valid_id(jid)
-        active = read(SYS / 'jobs' / (ACTIVE + '.json'), {}) if ACTIVE else {}
-        if active.get('conversation_id'):
-            return jsonify(error='生图进行中，稍后再锁定'), 409
-        src = _jid_file(jid, '.json')
-        if src is None:
-            raise ValueError('图片不存在')
+        _protect_images({jid})
         lock = bool((request.json or {}).get('lock'))
-        in_keeps = src.parent.name == 'keeps'
-        if lock == in_keeps:
-            return jsonify(ok=True, locked=lock, unchanged=True)
-        dst_dir = OUTPUT / ('renders' if lock is False else 'keeps')
-        for suf in ('.json', '.png'):
-            f = src.with_suffix(suf)
-            if f.is_file():
-                shutil.move(str(f), str(dst_dir / f.name))
-        j = read(dst_dir / (jid + '.json'))
-        if lock:
-            j['locked_at'] = time.time()
+        _set_image_lock(jid, lock)
+        return jsonify(ok=True, locked=lock)
+
+
+def _set_image_lock(jid,lock):
+    src = _jid_file(jid, '.json')
+    if src is None:
+        raise ValueError('图片不存在')
+
+    in_keeps = src.parent.name == 'keeps'
+    if lock == in_keeps:
+        return
+    dst_dir = OUTPUT / ('renders' if lock is False else 'keeps')
+    for suf in ('.json', '.png'):
+        f = src.with_suffix(suf)
+        if f.is_file():
+            shutil.move(str(f), str(dst_dir / f.name))
+    j = read(dst_dir / (jid + '.json'))
+    if lock:
+        j['locked_at'] = time.time()
+    else:
+        j.pop('locked_at', None)
+    write(dst_dir / (jid + '.json'), j)
+
+
+def _inflight():
+    if not ACTIVE:
+        return {}, set()
+    job = read(SYS / 'jobs' / (ACTIVE + '.json'), {})
+    if not job:
+        raise ValueError('生成任务正在切换，请稍后重试')
+    return job, {jid for jid in (ACTIVE, job.get('parent')) if isinstance(jid, str)}
+
+
+def _protect_images(ids):
+    _, protected = _inflight()
+    if protected.intersection(ids):
+        raise ValueError('选中项包含正在生成或用作来源的图片')
+    if ALBUMS.running:
+        batch = ALBUMS.load(ALBUMS.running).get('batch') or {}
+        if any(row.get('job') in ids and row.get('status') in ('encoding','rendering','pending') for row in batch.get('rows',[])):
+            raise ValueError('选中项包含队列正在使用的图片')
+
+
+@app.post('/api/gallery/bulk')
+def gallery_bulk():
+    body = request.get_json()
+    if not isinstance(body,dict):
+        raise ValueError("请求格式无效")
+    chosen = body.get('items')
+    op = body.get('op')
+    if not isinstance(chosen,list) or not 1 <= len(chosen) <= 2000:
+        raise ValueError('请选中 1 至 2000 张作品')
+    with LOCK:
+        books,rows = ALBUMS.library()
+        ids=set()
+        for item in chosen:
+            if not isinstance(item,dict) or not isinstance(item.get('id'),str) or 'owner' not in item:
+                raise ValueError('选择无效')
+            jid=valid_id(item.get('id'))
+            if jid not in rows or jid in ids:
+                raise ValueError('作品已变化，请刷新')
+            owner=rows[jid]['owner']
+            if item['owner'] != (owner if owner in books else None):
+                raise ValueError('图片归属已改变，请刷新后重选')
+            ids.add(jid)
+        _protect_images(ids)
+        target=body.get('target')
+        if op in ('move','link','unlink'):
+            if 'target' not in body or not (op=='move' and target is None or isinstance(target,str) and target in books):
+                raise ValueError('目标画册无效')
+            if target and books[target]['temporary'] and op!='unlink':
+                raise ValueError('目标须为普通画册')
+        if op=='move':
+            for jid in ids:
+                if rows[jid]['owner']!=target:
+                    ALBUMS.set_owner(rows[jid],target)
+            moved = {}
+            for jid in ids:
+                owner = rows[jid]['owner']
+                if owner in books and owner != target:
+                    moved.setdefault(owner, set()).add(jid)
+            for owner, subset in moved.items():
+                ALBUMS.detach(books[owner], subset)
+        elif op=='link':
+            if any(rows[j]['private'] for j in ids):
+                raise ValueError('临时原图请先移到普通画册')
+            book=books[target]
+            book['pictures']+=sorted(j for j in ids if rows[j]['owner']!=target and j not in book['pictures'])
+            ALBUMS.save(book)
+        elif op=='unlink':
+            if not ids.issubset(books[target]['pictures']) or any(rows[j]['owner']==target for j in ids):
+                raise ValueError('只能移出本册引用')
+            ALBUMS.detach(books[target],ids)
+        elif op in ('star','unstar'):
+            for j in ids:
+                p=rows[j]['path']
+                write(p,dict(read(p),favorite=op=='star'))
+        elif op in ('lock','unlock'):
+            for j in ids:
+                _set_image_lock(j,op=='lock')
+        elif op=='delete':
+            if body.get('confirm')!=sorted(ids):
+                raise ValueError('请确认永久删除')
+            if any(r['locked'] for j,r in rows.items() if j in ids):
+                raise ValueError('请先排除锁定作品')
+            if any(j in ids and rows[j]['owner'] != a['id'] for a in books.values() for j in a['pictures']):
+                raise ValueError('存在其他画册引用，请先取消引用')
+            ALBUMS.purge(ids,books,rows)
         else:
-            j.pop('locked_at', None)
-        write(dst_dir / (jid + '.json'), j)
-    return jsonify(ok=True, locked=lock)
+            raise ValueError('不支持该操作')
+        return jsonify(ok=True,count=len(ids))
 
 
 @app.get('/api/gallery/<jid>/thumbnail')
@@ -2495,8 +2590,6 @@ def change_image(jid):
         books, rows = ALBUMS.library()
         if jid not in rows:
             raise ValueError('画作不存在')
-        if rows[jid]['owner'] in books:
-            ALBUMS.idle(books[rows[jid]['owner']])
         ALBUMS.purge({jid}, books, rows)
     return jsonify(ok=True)
 

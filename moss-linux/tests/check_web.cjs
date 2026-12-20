@@ -29,7 +29,7 @@ window.fetch = async (url, options = {}) => {
     messages.push(JSON.parse(options.body));
     result = {id: 'b'.repeat(32)};
   } else if (url.startsWith('/api/jobs/')) result = {status: 'cancelled', stage: 'sampling', seed: 1, error: 'test cancel'};
-  return {ok: true, json: async () => result};
+  return {ok: true, text: async () => JSON.stringify(result), json: async () => result};
 };
 window.eval(fs.readFileSync(path.join(root, 'web/resolution.js'), 'utf8'));
 window.eval(fs.readFileSync(path.join(root, 'web/layout.js'), 'utf8'));
@@ -41,8 +41,8 @@ const event = (id, type = 'input') => element(id).dispatchEvent(new window.Event
   await settle(); await settle();
   const ids = [...document.querySelectorAll('[id]')].map(node => node.id);
   assert.equal(new Set(ids).size, ids.length);
-  element('drawPage').click();
-  assert.equal(document.body.dataset.mobilePage, 'draw');
+  element('drawEntry').click(); await settle();
+  assert.equal(document.body.dataset.view, 'workspace');
   element('layoutEnabled').checked = true; event('layoutEnabled', 'change');
   element('layoutExample').click();
   assert.equal(document.querySelectorAll('.regionBox').length, 2);
@@ -63,7 +63,7 @@ const event = (id, type = 'input') => element(id).dispatchEvent(new window.Event
   assert.notDeepEqual(window.mossLayout.snapshot().draft.items[0].bbox, locked);
   element('regionType').value = 'text'; event('regionType', 'change');
   element('regionText').value = '你好\nMOSS'; event('regionText');
-  element('expandRegion').click(); await settle();
+  element('expandBoard').click(); await settle();
   assert.equal(window.mossLayout.snapshot().draft.items[0].text, '你好\nMOSS');
   const restored = window.mossLayout.snapshot();
   window.mossLayout.load(restored);

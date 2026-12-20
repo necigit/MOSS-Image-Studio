@@ -97,6 +97,8 @@ class Albums:
         self.folder.mkdir(exist_ok=True, parents=True)
         self.prepare, self.complete, self.render, self.locate = prepare, complete, render, locate
         self.lock = threading.RLock()
+        self.active_owner = lambda: None
+        self.protect = lambda ids: None
         self.running = None
         self.action = None
         app.add_url_rule('/api/albums', 'album_index', self.index, methods=['GET','POST'])
@@ -201,7 +203,7 @@ class Albums:
                        (jid in refs and not r['private'])), key=lambda j:rows[j]['stamp'][-1], reverse=True)
 
     def idle(self, obj):
-        if (self.running==obj['id'] or self.generating() or
+        if (self.running==obj['id'] or self.active_owner()==obj['id'] or
                 (obj.get('batch') or {}).get('status') in BUSY | {'paused','ready'}):
             raise ValueError('请等待生图结束，并完成或取消画册队列')
 
@@ -228,6 +230,7 @@ class Albums:
         jid, aid = body.get('job'), obj['id']
         if not isinstance(jid,str) or jid not in rows:
             raise ValueError('找不到画作')
+        self.protect({jid})
         r = rows[jid]
         if op=='add':
             if r['private'] and r['owner']!=aid:
@@ -247,7 +250,6 @@ class Albums:
                 obj['stars'].append(jid)
         elif op=='remove':
             if r['owner']==aid:
-                self.idle(obj)
                 if obj['temporary']:
                     raise ValueError('临时画作请明确选择移入的画册')
                 self.set_owner(r,None)
@@ -264,10 +266,7 @@ class Albums:
             raise ValueError('归属已变化，请刷新')
         if owner==target:
             return
-        if owner:
-            self.idle(books[owner])
-        if target:
-            self.idle(books[target])
+        self.protect({jid})
         self.set_owner(row,target)
         if owner:
             self.detach(books[owner],{jid})
@@ -275,8 +274,9 @@ class Albums:
     def purge(self, ids, books, rows):
         if not ids:
             return
-        if self.generating() or self.running or any(rows[j]['locked'] for j in ids):
-            raise ValueError('生图中或画作已锁定')
+        self.protect(ids)
+        if any(rows[j]['locked'] for j in ids):
+            raise ValueError('画作已锁定')
         for book in books.values():
             self.detach(book,ids)
         remaining = {r['conditioning'] for j,r in rows.items() if j not in ids}
@@ -290,7 +290,7 @@ class Albums:
             for suffix in ('.webp','.tmp'):
                 (self.system/'thumbnails'/(jid+suffix)).unlink(missing_ok=True)
             h = rows[jid]['conditioning']
-            if not held and h not in remaining and isinstance(h,str) and re.fullmatch('[a-f0-9]{64}',h):
+            if not held and not self.generating() and not self.running and h not in remaining and isinstance(h,str) and re.fullmatch('[a-f0-9]{64}',h):
                 (self.system/'prefill'/(h+'.pt')).unlink(missing_ok=True)
 
     def manage(self, obj, op, body):
@@ -380,7 +380,7 @@ class Albums:
             cover = pictures[0] if pictures else None
         result.update(count=len(pictures),cover=None if obj['temporary'] else cover)
         if full:
-            result.update(pictures=pictures, stars=[j for j in pictures if rows[j]['star']], settings=obj['settings'],
+            result.update(pictures=pictures, owners={j:rows[j]['owner'] for j in pictures}, stars=[j for j in pictures if rows[j]['star']], settings=obj['settings'],
                           owned=[j for j in pictures if rows[j]['owner']==obj['id']],
                           locked=[j for j in pictures if rows[j]['locked']],
                           reference=obj.get('reference',''))

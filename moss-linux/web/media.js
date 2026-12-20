@@ -105,6 +105,7 @@
       card.append(title); element('gallery').append(card);
     }
     element('galleryEmpty').hidden = data.items.length > 0;
+    window.mossAlbums?.bindGrid?.(element('gallery'),data.items.map(i=>({id:i.id,owner:i.conversation_id??null,locked:i.locked})));
     pager('gallery', data);
   }
   async function show(next) {

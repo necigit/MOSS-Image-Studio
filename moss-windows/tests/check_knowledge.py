@@ -19,6 +19,18 @@ knowledge = server.knowledge
 
 
 class KnowledgeChecks(unittest.TestCase):
+    def test_versions_preserve_lookup(self):
+        parent = 'anby_demara'
+        variant = parent+'_(silver_soldier)'
+        records = {k:dict(key=k,slug=k,kind='character',copyright='zzz',count=i)
+                   for i,k in enumerate((parent,variant))}
+        with patch.object(knowledge,'index',return_value=records):
+            page = knowledge.browse('character')
+            self.assertEqual(page['total'],1)
+            self.assertEqual(page['items'][0]['versions'][0]['key'],variant)
+            self.assertEqual(knowledge.browse('character',variant)['items'][0]['key'],variant)
+            self.assertNotIn('versions',records[parent])
+
     def setUp(self):
         self.library = tempfile.TemporaryDirectory()
         self.root = Path(self.library.name)

@@ -42,9 +42,8 @@ const change = (id, type = 'change') => element(id).dispatchEvent(new window.Eve
 (async () => {
   await settle();
   assert.equal(element('workspaceMain').hidden, false);
-  assert.equal(element('worksEntry').textContent.includes('编辑'), true);
-  assert.equal(element('conversations').closest('#worksPage') !== null, true);
-  assert.equal(element('workspaceMain').querySelector('#conversations'), null);
+  assert.ok(element('galleryEntry'));
+  assert.ok(element('albumHome'));
   assert.equal(calls.some(call => call.url.startsWith('/api/kb/browse')), false);
   element('customTerm').value = 'cel shading'; element('addTerm').click();
   element('cartEntry').click(); await settle();
@@ -111,6 +110,6 @@ const change = (id, type = 'change') => element(id).dispatchEvent(new window.Eve
   window.mossStudio.load(restored);
   assert.equal(window.mossStudio.snapshot().items.at(-1).slot,1);
   assert.equal(window.mossLayout.snapshot().cards[0].person,undefined);
-  console.log('Studio DOM checks passed: generation default, edit-only clusters, knowledge cart, priorities, autosave/switch restore, expansion isolation, original restore, ratio and generation payload');
+  console.log('Studio DOM checks passed: generation default, album navigation, knowledge cart, priorities, autosave/switch restore, expansion isolation, original restore, ratio and generation payload');
   window.close();
 })().catch(failure => { console.error(failure); window.close(); process.exitCode = 1; });

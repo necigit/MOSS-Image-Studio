@@ -20,7 +20,96 @@
   function report(err) {
     $('albumError').textContent=err.message||String(err);
   }
+  const picked=new Map();
+  let selecting=false, visible=[], activeGrid=null, operation=false;
+  const tools=node('div','','album-row');
+  tools.id='pictureSelection';
+  const toggle=button('多选',()=>{selecting=!selecting;picked.clear();paint();});
+  const all=button('选本页',()=>{
+    const deselect=visible.every(i=>picked.has(i.id));
+    for(const item of visible)deselect?picked.delete(item.id):picked.set(item.id,item);
+    paint();
+  });
+  const clear=button('清空',()=>{picked.clear();paint()});
+  const manage=button('管理',()=>selectionMenu());
+  manage.className='primary';
+  tools.append(toggle,all,clear,manage);
+  function resetSelection(){
+    picked.clear();selecting=false;activeGrid=null;visible=[];tools.remove();
+  }
+  function paint(){
+    toggle.textContent=selecting?'退出多选':'多选';
+    for(const b of [all,clear,manage])b.hidden=!selecting;
+    all.textContent=visible.length&&visible.every(i=>picked.has(i.id))?'取消本页':'选本页';
+    manage.disabled=!picked.size||operation;
+    manage.textContent='管理所选 · '+picked.size;
+    if(!activeGrid)return;
+    activeGrid.classList.toggle('choosing',selecting);
+    for(const el of activeGrid.querySelectorAll('[data-pick-id]')){
+      if(selecting)el.setAttribute('aria-pressed',String(picked.has(el.dataset.pickId)));
+      else el.removeAttribute('aria-pressed');
+    }
+  }
+  function bindGrid(grid,items){
+    activeGrid=grid;visible=items;
+    grid.before(tools);
+    for(const [i,el] of [...grid.querySelectorAll('.thumbnailButton')].entries()){
+      el.dataset.pickId=items[i].id;
+    }
+    if(!grid.dataset.multi){
+      grid.dataset.multi='true';
+      grid.addEventListener('click',e=>{
+        if(!selecting||grid!==activeGrid)return;
+        const el=e.target.closest('[data-pick-id]');
+        if(!el)return;
+        e.preventDefault();e.stopImmediatePropagation();
+        const item=visible.find(i=>i.id===el.dataset.pickId);
+        if(!item)return;
+        picked.has(item.id)?picked.delete(item.id):picked.set(item.id,item);
+        paint();
+      },true);
+    }
+    paint();
+  }
+  function selectionMenu(){
+    const items=[...picked.values()];
+    if(!items.length||operation)return;
+    const count=items.length, ids=items.map(i=>i.id).sort();
+    const own=items.every(i=>!i.ref);
+    async function apply(op,target){
+      if(operation)return;
+      const data={op,items:items.map(({id,owner})=>({id,owner})),target};
+      if(op==='delete'){
+        if(!confirm('永久删除这 '+count+' 张原图及参数？此操作无法撤销。'))return;
+        data.confirm=ids;
+      }
+      operation=true;paint();
+      try{
+        await post('/api/gallery/bulk',data);
+        if(op==='delete')for(const id of ids)window.mossWorkspace.imageDeleted(id+'.png');
+        menu.close();picked.clear();selecting=false;
+        if(mode==='detail')await refresh();else await window.mossMedia.refresh();
+      }finally{operation=false;paint()}
+    }
+    async function targets(op){
+      const {items:books}=await api(endpoint);
+      choose(op==='move'?'移动原图':'引用到画册','已选 '+count+' 张。引用不会复制文件。');
+      for(const a of books)if(items.some(i=>i.owner!==a.id))option(a.name,()=>apply(op,a.id));
+      if(op==='move'&&items.some(i=>i.owner))option('未分类',()=>apply(op,null));
+      if(!choices.children.length)$('choiceHint').textContent='暂无其他普通画册。';
+    }
+    choose('已选 '+count+' 张',own?'锁定的原图不会被永久删除。':'引用可移出本册，不能从这里删除原图。');
+    for(const [op,label] of [['star','收藏'],['unstar','取消收藏'],['lock','锁定'],['unlock','解锁']])
+      option(label,()=>apply(op));
+    if(own)option('移动到…',()=>targets('move'));
+    if(!items.some(i=>i.private))option('引用到…',()=>targets('link'));
+    if(items.every(i=>i.ref))option('移出本册引用',()=>apply('unlink',current.id));
+    if(own&&!items.some(i=>i.locked))option('永久删除所选…',()=>apply('delete'),true);
+  }
+
+
   function setMode(next) {
+    resetSelection();
     clearTimeout(timer);serial++;mode=next;
     $('albumError').textContent='';
     const grid=['all','locked','stars','loose'].includes(mode);
@@ -87,7 +176,7 @@
     $('albumBrief').hidden=!a.fixed;
     $('albumEdit').textContent=a.fixed?'主题条件':'开启主题抽卡';
     $('albumContinue').textContent=window.mossWorkspace.current().id===a.id?'返回创作':'继续创作';
-    $('albumManage').disabled=held;
+    $('albumManage').disabled=false;
     if(!a.fixed)$('albumCount').textContent=a.count+' 张';
     $('albumHome').setAttribute('aria-pressed',String(!a.temporary));
     $('albumTemp').setAttribute('aria-pressed',String(a.temporary));
@@ -129,7 +218,7 @@
     const grid=$('albumPictures');
     const pages=Math.max(1,Math.ceil(pics.length/12));
     page=Math.min(page,pages);
-    const signature=JSON.stringify([a.id,page,filter,pages,pics.slice(12*(page-1),12*page),a.stars,a.owned,a.locked]);
+    const signature=JSON.stringify([a.id,page,filter,pages,pics.slice(12*(page-1),12*page),a.stars,a.owned,a.locked,a.owners]);
     if(grid.dataset.signature===signature)return;
     grid.dataset.signature=signature;grid.replaceChildren();
     if(!pics.length)grid.append(node('p',filter==='all'?'暂无作品。继续创作或从画廊引用图片。':'这里还没有作品。'));
@@ -145,6 +234,10 @@
         card.append(node('small',(!a.owned.includes(id)?'引用 ':'')+(a.locked.includes(id)?'已锁定':''),'ownership'));
       actions.append(star,more);card.append(image,actions);grid.append(card);
     }
+    const available=new Set(a.pictures);
+    for(const id of picked.keys())if(!available.has(id))picked.delete(id);
+    bindGrid(grid,pics.slice(12*(page-1),12*page).map(id=>({id,owner:a.owners?.[id]??(a.owned.includes(id)?a.id:null),
+      ref:!a.owned.includes(id),locked:a.locked.includes(id),private:a.temporary})));
     const pager=$('albumPages');pager.replaceChildren();
     if(pages>1){
       if(page>1)pager.append(button('上一页',()=>{page--;renderImages();}));
@@ -159,7 +252,7 @@
     try{
       const a=await post(endpoint+'/'+current.id,{op,...extra});
       if(token!==serial)return;
-      if(['start','plan'].includes(op)){noteLinks.clear();$('albumNote').value='';filter='last';page=1;}
+      if(['start','plan'].includes(op)){noteLinks.clear();$('albumNote').value='';picked.clear();paint();filter='last';page=1;}
       show(a);
     }catch(e){if(token===serial){report(e);if(busy.has(current.batch?.status))again(()=>refresh());}}
     finally{sending=false;}
@@ -366,6 +459,7 @@
       const copy=await post(url,{op:'clone'});
       menu.close();await open(copy.id);
     });
+    if(busy.has(a.batch?.status)||['paused','ready'].includes(a.batch?.status))return;
     option('删除画册…',async()=>{
       await window.mossWorkspace.beforeDelete(a.id);
       const info=await post(url,{op:'impact'});
@@ -417,7 +511,7 @@
   $('albumResume').onclick=()=>act('resume');
   $('albumRetry').onclick=()=>act('retry');
   $('albumCancel').onclick=()=>{if(confirm('取消剩余任务？已生成的作品会保留。'))act('cancel');};
-  $('albumFilters').onclick=e=>{if(e.target.dataset.show){filter=e.target.dataset.show;page=1;renderImages();}};
+  $('albumFilters').onclick=e=>{if(e.target.dataset.show){picked.clear();paint();filter=e.target.dataset.show;page=1;renderImages();}};
   $('collectClose').onclick=()=>$('albumCollect').close();
   async function collect(item){
     const dialog=$('albumCollect'), list=$('collectList');
@@ -433,7 +527,7 @@
       }));
     }catch(e){list.append(node('p',e.message));}
   }
-  window.mossAlbums={collect,move,reset:setMode,update:()=>{
+  window.mossAlbums={collect,move,bindGrid,reset:setMode,update:()=>{
     if(['all','locked','stars','loose'].includes(mode))return false;
     if(mode==='shelf'||mode==='temp')shelf(mode==='temp');
     else { $('batchLinks').removeAttribute('data-frozen'); refresh(); }

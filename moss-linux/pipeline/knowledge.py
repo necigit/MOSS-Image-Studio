@@ -76,6 +76,39 @@ def series_suggest(query='', limit=12):
     return [en + ('（' + zh + '）' if zh else '') for _, en, zh in out[:limit]]
 
 
+# Reviewed aliases only; never infer identity from a shared display name.
+_VERSION_PARENT = {'anby_demara_(silver_soldier)': 'anby_demara'}
+
+
+def _character_cards(matches, catalog, query):
+    q = query.strip().casefold()
+    present = {item["key"] for item in matches}
+    children, cards = {}, []
+    for item in matches:
+        key = item["key"]
+        parent = _VERSION_PARENT.get(key)
+        if parent in present and key.casefold() != q:
+            children.setdefault(parent, []).append(item)
+        else:
+            cards.append(item)
+
+    def rank(item):
+        key = item["key"]
+        if q and q in (key.casefold(), (item.get("trigger") or "").casefold()):
+            return -1
+        # Remove one version suffix while retaining the work qualifier.
+        stem = key.split("_(", 1)[0]
+        candidates = [stem]
+        if key.count("_(") >= 2:
+            candidates.append(stem + "_(" + key.rsplit("_(",1)[1])
+        for base in candidates:
+            if base != key and base in catalog and catalog[base].get("copyright") == item.get("copyright"):
+                return 1
+        return int(key in _VERSION_PARENT)
+
+    cards.sort(key=rank)
+    return [dict(item, versions=children[item["key"]]) if item["key"] in children else item for item in cards]
+
 def browse(kind, query='', gender='', page=1, series='', series_exact='', page_size=12):
     if kind not in KINDS[:-1]:
         raise ValueError('不支持的知识库分类')
@@ -101,13 +134,18 @@ def browse(kind, query='', gender='', page=1, series='', series_exact='', page_s
             and (not series_exact or str(item.get('family') or item.get('copyright') or '').strip() == series_exact)
             and (not series_re or series_re.search(_series_text(item)))]
     rows.sort(key=lambda item: (-int(item.get('count', 0)), item['key']))
+    if kind == "character":
+        rows = _character_cards(rows, index(kind), query)
     total = len(rows)
     pages = max(1, (total + size - 1) // size)
     page = min(page, pages)
     items = []
     for item in rows[(page - 1) * size:page * size]:
-        items.append({key: item.get(key) for key in ('key', 'kind', 'trigger', 'name_zh', 'thumb',
-                      'tags', 'copyright', 'copyright_zh', 'gender')})
+        fields = ('key','kind','trigger','name_zh','thumb','tags','copyright','copyright_zh','gender')
+        card = {key:item.get(key) for key in fields}
+        if item.get('versions'):
+            card['versions'] = [{key:v.get(key) for key in fields} for v in item['versions']]
+        items.append(card)
     return {'items': items, 'page': page, 'pages': pages, 'total': total, 'page_size': size,
             'available': bool(index(kind))}
 

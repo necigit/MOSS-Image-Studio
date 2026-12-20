@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 temp = tempfile.TemporaryDirectory()
-base = Path(temp.name)
+base = Path(temp.name).resolve()
 for key in ('DATA', 'OUTPUT', 'INPUT', 'MODELS'):
     os.environ['MOSS_' + key] = str(base / key)
 os.environ['MOSS_CONFIG'] = str(base / 'config.json')

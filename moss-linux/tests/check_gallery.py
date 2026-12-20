@@ -114,6 +114,42 @@ class Gallery(unittest.TestCase):
         self.assertIsNone(self.api.get(self.url).json['cover'])
         self.assertFalse((s.SYS/'prefill'/('e'*64+'.pt')).exists())
 
+    def test_bulk_during_generation(self):
+        active, source, first, second = [self.add(self.aid) for _ in range(4)]
+        target = self.new()
+        other = self.new()
+        def bulk(op, ids, owner=None, **extra):
+            return self.api.post('/api/gallery/bulk', json=dict(
+                op=op, items=[dict(id=j, owner=owner or self.aid) for j in ids], **extra))
+        pair = [first, second]
+        s.write(s.SYS/'jobs'/(active+'.json'), dict(conversation_id=self.aid, parent=source))
+        s.ACTIVE = active
+        try:
+            self.assertEqual(self.op('impact').status_code, 400)
+            self.assertEqual(self.api.post('/api/albums/'+target, json=dict(op='impact')).status_code, 200)
+            for jid in (source, active):
+                self.assertEqual(bulk('lock', [first,jid]).status_code, 400)
+                self.assertEqual(self.api.post('/api/gallery/'+jid+'/lock', json={'lock':True}).status_code, 400)
+            self.assertFalse(self.api.get('/api/gallery/'+first).json['locked'])
+            for op in ('lock','unlock','star','unstar'):
+                self.assertEqual(bulk(op, pair).json['count'], 2)
+            self.assertEqual(bulk('move', pair, target=target).status_code, 200)
+            self.assertEqual(bulk('move', pair, target=other).status_code, 400)
+            self.assertEqual(bulk('link', pair, target, target=other).status_code, 200)
+            def remove():
+                return bulk('delete', pair, target, confirm=sorted(pair))
+            self.assertEqual(remove().status_code, 400)
+            self.assertEqual(bulk('unlink', pair, target, target=other).status_code, 200)
+            self.assertEqual(bulk('delete', pair, target).status_code, 400)
+            bulk('lock', [second], target)
+            self.assertEqual(remove().status_code, 400)
+            self.assertIsNotNone(s._jid_file(first,'.png'))
+            bulk('unlock', [second], target)
+            self.assertEqual(remove().json['count'], 2)
+            self.assertIsNotNone(s._jid_file(source,'.png'))
+        finally:
+            s.ACTIVE = None
+
     def test_prefill_watermark(self):
         folder = s.SYS/'prefill'
         for path in folder.glob('*.pt'):
