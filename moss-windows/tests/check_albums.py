@@ -108,7 +108,8 @@ class Albums(unittest.TestCase):
         def save(keys):
             return self.client.post(self.url,json=dict(self.theme,op='save',settings={'terms':{
                 'items':[dict(key=k,kind='lora',weight=1) for k in keys]}}))
-        self.assertEqual(save('abcd').status_code,400)
+        self.assertEqual(save('abcdefghij').status_code,200)
+        self.assertEqual(save('abcdefghijk').status_code,400)
         self.assertEqual(save('aa').status_code,400)
         self.assertEqual(save([]).status_code,200)
 

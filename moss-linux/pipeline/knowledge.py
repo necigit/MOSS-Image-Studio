@@ -118,7 +118,7 @@ def validate(value):
     if len(value.get('items', [])) > 64:
         raise ValueError('最多选择 64 个词条')
     items, seen = [], set()
-    limits = {'character': 20, 'lora': 3}
+    limits = {'character': 20, 'lora': 10}
     used = {kind: set() for kind in limits}
     for item in value.get('items', []):
         if not isinstance(item, dict):
@@ -149,7 +149,7 @@ def validate(value):
                 item['slot'] = slot
             elif kind == 'character':
                 raise ValueError('最多选择 20 位人物')
-            # Preserve legacy workspaces with >3 LoRAs; albums validate their own cap.
+            # Preserve legacy workspaces. Enforce the limit when generating.
     return {'items': items, 'include_work': True,
             'full_tags': bool(value.get('full_tags', False)), 'enabled': bool(value.get('enabled', True))}
 

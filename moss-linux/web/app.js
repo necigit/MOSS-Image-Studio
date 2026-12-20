@@ -910,7 +910,9 @@ $('settings').onclick = async () => {
       }
       $('ditPick').value = cur;
     } catch (error) { $('ditPick').replaceChildren(); }
-    $('teStatus').textContent = health.te.running ? `TE 已常驻 CPU · PID ${health.te.pid}` : 'TE 未驻留；开启后在下一次未命中预填充的任务中加载。';
+    $('teStatus').textContent = health.te.running
+      ? 'TE 运行中 · ' + (health.te.device === 'cuda' ? 'GPU' : 'CPU') + ' · PID ' + health.te.pid
+      : (health.te.enabled ? '下次需要编码时加载并常驻 CPU。' : 'TE 按需加载。');
     $('dialog').showModal();
   } catch (error) { showError(error); }
 };

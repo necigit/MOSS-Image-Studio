@@ -651,7 +651,7 @@ def settings():
                 if ACTIVE and data['te_cpu_resident'] != cfg.get('te_cpu_resident', False):
                     return jsonify(error='请等待当前生图结束后切换 TE 模式'), 409
                 cfg['te_cpu_resident'] = data['te_cpu_resident']
-                if not cfg['te_cpu_resident']:
+                if not ACTIVE and not cfg['te_cpu_resident']:
                     TE.stop()
             if 'accel' in data:
                 if type(data['accel']) is not bool:
@@ -665,7 +665,7 @@ def settings():
                 if ACTIVE and data['dit_resident'] != cfg.get('dit_resident', False):
                     return jsonify(error='请等待当前生图结束后切换 DiT 常驻模式'), 409
                 cfg['dit_resident'] = data['dit_resident']
-                if not cfg['dit_resident']:
+                if not ACTIVE and not cfg['dit_resident']:
                     RENDER.stop()
             for key in ('base_url', 'model', 'api_key'):
                 if key in data:
@@ -1915,6 +1915,8 @@ def parameters(body, work=None):
         if anime_q:
             prompt = anime_q + ', ' + prompt
     # 权重区 LoRA（kind='lora'，cart 预留项启用）：解析挂载路径 + 同名 .txt 扳机词提到 prompt 最前
+    if sum(it['kind'] == 'lora' for it in terms['items']) > 10:
+        raise ValueError('最多选择 10 个 LoRA')
     lora_paths, lora_triggers, missing_lora = [], [], []
     for it in terms['items']:
         if it['kind'] != 'lora' or it['weight'] == 0:
@@ -2001,6 +2003,9 @@ def run_worker(job, action, case_path, cond, output):
         task_case = read(case_path)
         batch = bool(task_case.get('album'))
         resident = batch or (action == 'encode' and task_case.get('te_cpu_resident', False))
+        # A cache hit skips this encode path and keeps the warm renderer.
+        if action == 'encode' and not resident and task_case.get('te_gpu_encode', True) and not os.getenv('MOSS_CPU'):
+            RENDER.stop()
         if action == 'render' and task_case.get('dit_resident', False):
             resident = True
         if resident:
@@ -2065,6 +2070,8 @@ def conditioning_paths(job, case):
                 hashlib.sha256((ROOT / 'upstream/MOSS-Image/comfyui/moss-image/text_encoder.py').read_bytes()).hexdigest()]
     if case.get('album'):
         identity.extend(['album-v1',case.get('te_gpu_encode', True)])
+    elif not case.get('te_cpu_resident', False):
+        identity.extend(['single-v2', case.get('te_gpu_encode', True), bool(os.getenv('MOSS_CPU'))])
     key = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
     cond = SYS / 'prefill' / (key + '.pt')
     job['cache_hit'] = cond.exists()

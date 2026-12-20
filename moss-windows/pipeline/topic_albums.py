@@ -80,8 +80,8 @@ def resolve_people(value, actors):
 
 def check_slots(settings):
     slots=[i for i in settings.get('terms',{}).get('items',[]) if i.get('kind')=='lora']
-    if len(slots)>3:
-        raise ValueError('主题画册最多指定 3 个 LoRA，请在权重区调整')
+    if len(slots)>10:
+        raise ValueError('主题画册最多指定 10 个 LoRA，请在权重区调整')
     for i in slots:
         weight=i.get('weight',1)
         if type(weight) not in (float,int) or not math.isfinite(weight) or not -4<=weight<=4:

@@ -210,7 +210,7 @@
       slot:i.slot,title:String(i.slot).padStart(2,'0')+' · '+(i.name||i.key)
     })) : window.mossStudio.cast().filter(p=>p.active);
     const models=sorted.filter(i=>i.kind==='lora');
-    bar.replaceChildren(node('small',frozen?'本批已固定':'跟随权重区 · LoRA '+models.length+'/3'));
+    bar.replaceChildren(node('small',frozen?'本批已固定':'跟随权重区 · LoRA '+models.length+'/10'));
     for(const i of models){
       const name=i.key.split('/').pop().replace(/\.safetensors$/i,'');
       const tag=node('span','L'+(i.slot||'?')+' '+name+' ×'+i.weight);

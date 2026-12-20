@@ -28,41 +28,28 @@ def progress(stage, **values):
 
 
 def encode(case, output, clip=None, negative_cache=None):
-    import comfy.model_management as mm
-    gpu_batch = bool(case.get('album') and case.get('te_gpu_encode', True) and not os.getenv('MOSS_CPU'))
+    gpu_encode = (bool(case.get('album')) or not case.get('te_cpu_resident', False)) and (
+        case.get('te_gpu_encode', True) and not os.getenv('MOSS_CPU'))
     if clip is None:
         progress('loading_text')
-        # 常驻 RAM（不占显存）；每次编码 staging 上卡、编完退回——微基准：CPU 编码 41.8s → GPU 2.5s
-        clip = load_text(case['models']['te'], 'default' if gpu_batch else 'cpu')
-    staged = False
-    if not gpu_batch and case.get('te_gpu_encode', True) and not os.getenv('MOSS_CPU'):
-        try:
-            mm.load_models_gpu([clip])   # PCIe 秒级上卡
-            staged = True
-            progress('te_staged_gpu')
-        except Exception:
-            staged = False               # 上卡失败（显存紧张）退回 CPU 编码，保出图
-    try:
-        positive_tokens = clip.tokenize(case['prompt'])
-        negative_tokens = clip.tokenize(case['negative'])
-        if len(positive_tokens['qwen35_9b'][0]) >= 4096:
-            raise ValueError('Prompt reaches the 4096-token limit; shorten it before encoding')
-        progress('encoding')
-        positive = clip.encode_from_tokens_scheduled(positive_tokens)
-        if case.get('album'):
-            progress('te_batch', te_device=str(clip.patcher.load_device), te_pid=os.getpid(),
-                     te_gpu_mib=round(torch.cuda.memory_allocated()/1048576) if gpu_batch else 0)
-        if negative_cache is not None and case['negative'] in negative_cache:
-            negative = negative_cache[case['negative']]
-        else:
-            negative = clip.encode_from_tokens_scheduled(negative_tokens)
-            if negative_cache is not None:
-                negative_cache.clear()
-                negative_cache[case['negative']] = negative
-        torch.save({'positive': positive, 'negative': negative}, output)
-    finally:
-        if staged:
-            mm.unload_all_models()       # 退回 RAM，显存归零给渲染
+        # Comfy loads the text patcher on demand. A one-shot worker exits after saving.
+        clip = load_text(case['models']['te'], 'default' if gpu_encode else 'cpu')
+    positive_tokens = clip.tokenize(case['prompt'])
+    negative_tokens = clip.tokenize(case['negative'])
+    if len(positive_tokens['qwen35_9b'][0]) >= 4096:
+        raise ValueError('Prompt reaches the 4096-token limit; shorten it before encoding')
+    progress('encoding')
+    positive = clip.encode_from_tokens_scheduled(positive_tokens)
+    progress('te_batch' if case.get('album') else 'te_encoded', te_device=str(clip.patcher.load_device), te_pid=os.getpid(),
+                 te_gpu_mib=round(torch.cuda.memory_allocated()/1048576) if gpu_encode else 0)
+    if negative_cache is not None and case['negative'] in negative_cache:
+        negative = negative_cache[case['negative']]
+    else:
+        negative = clip.encode_from_tokens_scheduled(negative_tokens)
+        if negative_cache is not None:
+            negative_cache.clear()
+            negative_cache[case['negative']] = negative
+    torch.save({'positive': positive, 'negative': negative}, output)
     progress('encoded', output=str(output))
     return clip
 

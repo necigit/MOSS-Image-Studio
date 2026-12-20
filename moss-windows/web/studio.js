@@ -60,10 +60,10 @@
     count.hidden=!['character','lora'].includes(kind);
     if (kind==='lora') {
       const picked=loras();
-      count.textContent='LoRA '+picked.length+' / 3'+(picked.length>=3?' · 请先移除再添加':'');
+      count.textContent='LoRA '+picked.length+' / 10'+(picked.length>=10?' · 请先移除再添加':'');
       for(const button of element('kbList').querySelectorAll('[data-lora]')) {
         const match=picked.find(i=>i.key===button.dataset.lora);
-        button.disabled=!match && picked.length>=3;
+        button.disabled=!match && picked.length>=10;
         if(match?.slot)button.dataset.slot='L'+match.slot;else delete button.dataset.slot;
       }
     }
@@ -84,7 +84,7 @@
       const section=document.createElement('details'), header=document.createElement('summary');
       section.className='weight-group';
       section.open=!folded.has(title);
-      header.textContent=title+' · '+entries.length+(title==='人物'?' / 20':title==='LoRA'?' / 3':'');
+      header.textContent=title+' · '+entries.length+(title==='人物'?' / 20':title==='LoRA'?' / 10':'');
       section.append(header);
       section.ontoggle=()=>{if(section.isConnected) section.open?folded.delete(title):folded.add(title);};
       const grid=document.createElement('div');
@@ -96,7 +96,7 @@
   }
 
   function renderCart() {
-    assignSlots(characters(),20); assignSlots(loras(),3); updatePeople();
+    assignSlots(characters(),20); assignSlots(loras(),10); updatePeople();
     const list = element('cartList'); list.replaceChildren();
     element('termsEnabled').checked = state.enabled;
     state.include_work = true;
@@ -311,7 +311,7 @@
         body.append(name, translated, details); card.append(thumb, body);
         card.onclick = () => {
           if (selected()) state.items = state.items.filter(entry => entry.kind !== item.kind || entry.key !== item.key);
-          else if (item.kind==='lora' && loras().length>=3) {element('kbStatus').textContent='最多选择 3 个 LoRA';return;}
+          else if (item.kind==='lora' && loras().length>=10) {element('kbStatus').textContent='最多选择 10 个 LoRA';return;}
           else if (item.kind==='character' && characters().length>=20) {element('kbStatus').textContent='最多选择 20 位人物';return;}
           else if (state.items.length < 64) state.items.push({kind: item.kind, key: item.key, weight: 1, gender: item.gender || '', name: item.name_zh || '', thumb: item.thumb || ''});
           else { element('kbStatus').textContent = '最多选择 64 项'; return; }
@@ -357,7 +357,7 @@
     const weight = loraWeight(element('loraStrength').value);
     if (!key || key.length > 200 || state.items.length >= 64) { error('请输入 1–200 字 LoRA 名，最多 64 项'); return; }
     const hit = state.items.find(item => item.kind === 'lora' && item.key === key);
-    if(!hit && loras().length>=3){error('最多选择 3 个 LoRA，请先移除再添加');return;}
+    if(!hit && loras().length>=10){error('最多选择 10 个 LoRA，请先移除再添加');return;}
     if (hit) hit.weight = weight;
     else state.items.push({kind: 'lora', key, weight});
     element('customLora').value = ''; element('loraStrength').value = 1; renderCart(); changed();
