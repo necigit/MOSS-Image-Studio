@@ -380,7 +380,7 @@ def api_credentials(cfg):
     return base, key
 
 
-def llm(messages, json_output=False, *, web_search=False, token_limit=4096, usage=None, provider=None):
+def llm(messages, json_output=False, *, web_search=False, token_limit=4096, usage=None, provider=None, temperature=0.7, strict=False):
     cfg = provider if provider is not None else config()
     base, key = api_credentials(cfg)
     if not allowed_model(cfg['model']):
@@ -388,7 +388,7 @@ def llm(messages, json_output=False, *, web_search=False, token_limit=4096, usag
     system = '\n\n'.join(item['content'] for item in messages if item['role'] == 'system')
     normalized = ([{'role': 'system', 'content': system}] if system else []) + [item for item in messages if item['role'] != 'system']
     body = {'model': cfg['model'], 'messages': normalized, 'stream': False, 'max_tokens': token_limit,
-            'temperature': 0.7, 'top_p': 0.8}
+            'temperature': temperature, 'top_p': 0.8}
     if urlsplit(base).hostname == 'api.deepseek.com':
         body['thinking'] = {'type': 'disabled'}
     if web_search:
@@ -414,6 +414,8 @@ def llm(messages, json_output=False, *, web_search=False, token_limit=4096, usag
         raise ValueError('扩写结果被上游截断，未保存；请缩短要求后重试')
     if choice.get('message', {}).get('refusal') or choice.get('finish_reason') == 'content_filter':
         raise ValueError('上游未提供可用扩写，未保存；请调整描述或手动填写提示词')
+    if strict and choice.get('finish_reason') != 'stop':
+        raise ValueError('导演扩写未完整返回')
     value = choice['message']['content']
     if not value or not value.strip():
         raise ValueError('对话接口返回空内容')
@@ -713,6 +715,13 @@ def detail(cid):
     with LOCK:
         path, data = conversation(cid)
         if request.method == 'PATCH':
+            if 'story_revision' in request.json:
+                if request.json['story_revision'] != data['revision']:
+                    return jsonify(error='画册已更新，本次导演扩写未覆盖当前内容'),409
+                caption = str(request.json.get('prompt') or '').strip()
+                if not caption or len(caption)>20000:
+                    raise ValueError('画面提示词无效')
+                data['draft'] = {'caption':caption, 'story':data.get('prompt','')}
             if 'terms' in request.json:
                 data['terms'] = knowledge.validate(request.json['terms'])
             if 'layout' in request.json:
@@ -1628,12 +1637,64 @@ def vision_asset_delete(name):
     return jsonify(ok=True, deleted=name, assets=_list_input_assets())
 
 
+def story_response(draft, instruction, images, cfg, terms, refs, scrub, web, requested, revision):
+    import story_compose
+    if not 1 <= len(draft) <= 2000 or len(instruction)>1000:
+        raise ValueError('请在上方输入 1–2000 字画面描述，补充要求最多 1000 字')
+    names, cast = album_cast(terms)
+    def clean(text):
+        if re.search(r'@\d{3,}',text):
+            raise ValueError('人物编号范围为 @01 到 @20')
+        return scrub(topic_albums.resolve_people(text,names)).strip()
+    story, note = clean(draft), clean(instruction)
+    if not story:
+        raise ValueError('请输入有效的画面描述')
+    selected = scrub(cast) + [r for r in refs if r['kind']!='character']
+    for img in images:
+        img['note']=clean(img['note'])
+    rules=[prompts.FIDELITY, _AFFIRMATIVE_ONLY_RULE, _POSE_AND_DENSITY, _NEW_CAPTION_BUDGET]
+    def chat(system, user, stage):
+        messages=[dict(role='system',content=system),dict(role='user',content=user)]
+        return llm(messages, stage=='plan', provider=cfg, token_limit={'vision':512,'plan':640,'caption':3584}[stage],
+                   temperature=0.62 if stage=='caption' else 0.1, strict=True)
+    def search(query):
+        base,key=api_credentials(cfg)
+        try:
+            response=requests.post(base+'/tools/search', headers={'Authorization':'Bearer '+key},
+                                   json=dict(query=query,count=4,need_content=False),
+                                   timeout=(8,30),allow_redirects=False)
+            if response.status_code != 200:
+                raise RuntimeError('检索失败')
+            hits=response.json()['results']
+            if isinstance(hits,list):
+                return hits
+        except (requests.RequestException,ValueError,KeyError,TypeError):
+            pass
+        raise RuntimeError('检索失败')
+    def events():
+        try:
+            for event in story_compose.compose(story,note,selected,images,
+                    scrub(str(cfg.get('custom_thinking_prompt') or DEFAULT_CUSTOM_THINKING)),
+                    scrub(str(cfg.get('break_prompt') or '')),rules,chat,_extract_custom_prompt,
+                    search if web else None):
+                if event.get('done'):
+                    event.update(story_revision=revision,web_unavailable=requested and not web)
+                yield 'data: '+json.dumps(event,ensure_ascii=False)+'\n\n'
+        except Exception as exc:
+            msg = str(exc) if type(exc) is ValueError else '导演扩写未完成，请检查接口或稍后重试'
+            yield 'data: '+json.dumps(dict(error=msg),ensure_ascii=False)+'\n\n'
+    return Response(stream_with_context(events()),mimetype='text/event-stream',
+                    headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})
+
+
+
+
 @app.post('/api/expand_stream')
 def expand_stream():
     body = request.get_json() or {}
     cid = body.get('conversation_id')
     mode = str(body.get('mode') or 'custom').strip().lower()
-    if mode not in ('custom', 'edit'):
+    if mode not in ('custom', 'edit', 'story'):
         mode = 'custom'
     draft = str(body.get('draft', '') or '').strip()
     instruction = str(body.get('instruction', '') or '').strip()
@@ -1664,6 +1725,9 @@ def expand_stream():
     bp = str(cfg.get('break_prompt', '') or '').strip()
     custom_thinking = str(cfg.get('custom_thinking_prompt', '') or '').strip()
     web_search = bool(body.get('web_search', False)) and urlsplit(base).hostname == 'api.deepseek.com'
+    if mode == 'story':
+        return story_response(draft, instruction, ref_images, cfg, safe_terms, refs, scrub,
+                              web_search and urlsplit(base).scheme == 'https', bool(body.get('web_search')), revision)
     def build_messages(images):
         return _stream_expand_messages(
             mode,

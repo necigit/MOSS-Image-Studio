@@ -50,3 +50,7 @@ Aquatic Architecture.mp3
 !**/library/characters/catalog/
 **/library/characters/catalog/*
 !**/library/characters/catalog/*.webp
+
+# Local development bundles can contain private connection settings.
+/MOSS-Story*.zip
+/MOSS-Story-*/
