@@ -701,7 +701,43 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
  .mainEntries.tabbar{position:static;flex:none;height:54px;justify-content:center;padding:6px}
  .mainEntries.tabbar .tab{flex:0 1 150px;flex-direction:row;gap:8px;font-size:15px}
  .mainEntries.tabbar .tab span{font-size:14px}
- .kb-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+ /* 桌面知识库只滚动卡片，搜索、已选数量和翻页常驻。 */
+ #kbPage{
+  --portrait:clamp(96px,min(6.5vw,11.5vh),160px);
+  max-width:min(100% - 24px,clamp(1360px,92vw,2800px));
+  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  grid-template-rows:auto minmax(160px,1fr) auto;
+  grid-template-areas:"tabs filters filters" "cards cards cards" "pages count jump" "status status status";
+  column-gap:16px;padding:14px 16px;
+ }
+ .kb-tabs{grid-area:tabs;position:static;padding:0}
+ .kb-filter{grid-area:filters;flex-wrap:nowrap;padding:0;margin:0;min-width:0}
+ #kbSeriesPick{max-width:min(16vw,280px)}
+ .kb-list{
+  grid-area:cards;grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-auto-rows:max-content;align-content:start;align-items:start;min-height:0;
+  padding:4px;margin:8px -4px;gap:12px;
+ }
+ .kb-item{padding:8px;margin:0;align-items:center;gap:12px}
+ .kb-thumb,.kb-thumb-ph{width:var(--portrait);height:var(--portrait);padding:0}
+ .kb-item .t{font-size:clamp(14px,.8vw,17px)}
+ .kb-item .zh{font-size:clamp(13px,.76vw,16px);font-weight:600}
+ .kb-item .tags{font-size:clamp(12px,.67vw,14px);margin-top:5px}
+ #kbPage .pagination{grid-area:pages;justify-self:start;margin:0}
+ #kbPage .kbJump{grid-area:jump;justify-self:end}
+ #personCount{grid-area:count;align-self:center;color:var(--cyan)}
+ #kbStatus{grid-area:status;padding-bottom:0}
+}
+@media(min-width:1360px){
+ .kb-list{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(min-width:1840px){
+ .kb-list{grid-template-columns:repeat(5,minmax(0,1fr))}
+ .kb-item .tags{-webkit-line-clamp:3}
+}
+@media(min-width:2400px){
+ #kbPage{--portrait:clamp(128px,9.5vh,160px)}
+ .kb-list{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 @media(max-width:959px){
  body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}

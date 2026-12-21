@@ -36,7 +36,7 @@ small{color:var(--muted)}
 <link rel="stylesheet" href="/static/studio.css?v=quick16">
 <link rel="stylesheet" href="/static/mobile-fixes.css?v=quick16">
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=quick16">
-<link rel="stylesheet" href="/static/modern.css?v=story1">
+<link rel="stylesheet" href="/static/modern.css?v=kbgrid1">
 <style>
 #pictureSelection{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 #pictureSelection button{min-height:36px}
@@ -214,7 +214,7 @@ small{color:var(--muted)}
 <dialog id="dialog"><h3>DeepSeek · API 扩写</h3><p class="note">扩写和区域共用接口，密钥仅存服务端。</p><button id="deepseekPreset">使用 DeepSeek 预设</button><label class="field" for="baseUrl">API 地址 · 兼容 OpenAI</label><input id="baseUrl" type="url" placeholder="https://api.deepseek.com/v1"><label class="field" for="key">DeepSeek API key</label><input id="key" type="password" autocomplete="off" placeholder="填写 DeepSeek API key"><div class="row"><button id="fetchModels">验证 key / 获取模型</button></div><label class="field" for="model">模型 · 不含 Pro</label><select id="model"><option value="deepseek-flash">deepseek-flash</option></select><p class="note">留空保留密钥，换地址需重填。</p><label class="field" for="customThinking">自定义方向 · 定向扩写、画面导演、区域创作与主题抽卡</label><textarea id="customThinking" rows="7" style="width:100%;margin-top:4px" placeholder="留空则使用默认方向（关键词拆解 / 构图 / 动作 / 表情 / 光影 / 文字排版）"></textarea><div class="row" style="margin-top:6px;align-items:center"><button type="button" id="resetCustomThinking">恢复默认方向</button><small class="muted">过程细节不会出现在最终提示词里。</small></div><hr style="border:none;border-top:1px solid var(--line);margin:16px 0"><h3 style="margin:0 0 4px">底座模型 · DiT</h3><label class="field" for="ditPick">底座权重</label><select id="ditPick" style="width:100%"></select><p class="note">切换后下次生成重新加载。</p><h3 style="margin:0 0 4px">权重驻留 · 运行</h3><label class="regionChecks"><input id="teCpuResident" type="checkbox">TE 常驻 CPU 内存</label><p class="note">开启时单图用 CPU 编码。关闭后默认按需用显卡，编码完成即释放 TE。</p><div id="teStatus" class="status"></div><label class="regionChecks" style="display:block;margin-top:10px"><input id="ditResident" type="checkbox">DiT 常驻显存</label><p class="note">关闭后在单图或整批完成时释放 DiT。</p><label class="regionChecks" style="display:block;margin-top:10px">附加微调 · 追加到扩写系统消息和渲染提示词末尾</label><textarea id="breakPrompt" rows="3" style="width:100%;margin-top:4px"></textarea><label class="regionChecks" style="display:block;margin-top:10px">备用质量词 · 开启后前置，官方 Base / SFT 不建议加</label><textarea id="animeQuality" rows="2" style="width:100%;margin-top:4px"></textarea><label class="regionChecks" style="display:block;margin-top:10px">备用负面词 · 开启后替换负面词</label><textarea id="animeNegative" rows="3" style="width:100%;margin-top:4px"></textarea><div class="row"><button id="releaseTe">释放 TE 内存</button></div><div class="row"><button id="saveSettings" class="primary">保存</button><button id="closeSettings">关闭</button></div><div id="settingsStatus" class="status" aria-live="polite"></div></dialog>
 <script src="/static/resolution.js?v=quick16"></script>
 <script src="/static/layout.js?v=whole16a"></script>
-<script src="/static/studio.js?v=bulk21"></script>
+<script src="/static/studio.js?v=kbgrid1"></script>
 <script src="/static/app.js?v=director1"></script>
 <script src="/static/media.js?v=bulk21"></script>
 <script src="/static/albums.js?v=bulk21"></script>

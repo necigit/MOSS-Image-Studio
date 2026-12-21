@@ -315,6 +315,7 @@
       element('kbPageLabel').textContent = `${page} / ${data.pages} 页 · ${data.total} 项`;
       element('kbPrevious').disabled = page <= 1; element('kbNext').disabled = page >= data.pages;
       element('kbList').replaceChildren();
+      element('kbList').scrollTop = 0;
       function makeCard(item) {
         const card = document.createElement('button'); card.className = 'kb-item';
         card.title = item.key;
