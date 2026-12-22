@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory() as data:
             calls.append(json.copy())
             response = MagicMock()
             response.ok = not (reject and len(calls) == 1)
+            response.text = 'private upstream diagnostic'
             response.status_code = 415 if not response.ok else 200
             response.__enter__.return_value = response
             caption = 'A blue poster.'
@@ -53,12 +54,17 @@ with tempfile.TemporaryDirectory() as data:
         calls,done = call(mode=mode, draft='Two dancers.', instruction='Change the supporting leg.')
         assert len(calls)==1 and done['done']
         system = calls[0]['messages'][0]['content']
+        assert system.count(app._VISUAL_BRIEF)==1
         assert system.count(app._POSE_AND_DENSITY)==1
         for cue in ('anatomical left/right','hip through knee','whose weight','crossing limbs'):
             assert cue in system, (mode,cue)
         assert (app._EDIT_RULES in system)==(mode=='edit')
         assert (app._NEW_CAPTION_BUDGET in system)==(mode=='custom')
 
+    for draft in ('女子的长发全部披到身后', 'Long hair tucked behind both shoulders'):
+        calls, done = call(draft=draft, vision_enabled=False)
+        assert app._HAIR_BEHIND in calls[0]['messages'][0]['content']
+    assert app._HAIR_BEHIND not in app.pose_rules('扎马尾扎到一半', '')
     calls, done = call(draft='poster', reject=True)
     assert done['prompt'] == 'A blue poster.' and done['vision_fallback'], done
     assert len(calls) == 2 and len(calls[0]['tools']) == 2
@@ -66,6 +72,7 @@ with tempfile.TemporaryDirectory() as data:
     assert 'attached_reference_images' not in str(calls[1]['messages'])
     for request in calls:
         system = request['messages'][0]['content']
+        assert system.count(app._VISUAL_BRIEF)==1
         assert system.count(app._POSE_AND_DENSITY)==1
         assert 'DIRECTION' in system and system.endswith('TAIL')
     calls, done = call('example.org', mode='edit', draft='海报', instruction='去掉制服')
@@ -73,6 +80,8 @@ with tempfile.TemporaryDirectory() as data:
     system = calls[0]['messages'][0]['content']
     assert 'tools' not in calls[0] and 'WEB SEARCH ENABLED' not in system
     assert 'DIRECTION' not in system and system.endswith('TAIL')
+    calls, done = call(draft='portrait', reject=True, vision_enabled=False)
+    assert '415' in done['error'] and 'private upstream diagnostic' not in done['error']
     calls, done = call(reject=True)
     assert len(calls) == 1 and 'error' in done
     calls, done = call(draft='poster', finish='length', vision_enabled=False)

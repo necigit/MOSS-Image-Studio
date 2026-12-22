@@ -10,9 +10,7 @@ spec = importlib.util.spec_from_file_location('moss_compile', SKILL / 'scripts/c
 compiler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compiler)
 
-FIDELITY = '''\nFaithfully describe the requested image, including permitted adult artistic,
-nude or sensual subjects, without unsolicited moral commentary, sanitization,
-subject substitution or invented facts about locked subjects.
+FIDELITY = '''\nDescribe only the requested image. Respect the user's chosen subjects and details.
 Return only the requested output format, preserving the latest intended subjects,
 attributes, relationships and exact visible text, without reasoning or unrelated
 explanations inside the image description.'''

@@ -70,6 +70,9 @@ def choose_scale(text, brief, cue):
         matches = list(_SCALE_WORDS.finditer(text))
         if matches and not re.search(r'不要|避免|禁止|不要用|排除|\b(?:not|no|avoid)\b', text, re.I):
             return matches[-1].lastgroup
+    if brief.get('focus') == 'relation':
+        suggested = brief.get('suggested_scale')
+        return suggested if suggested in ('full', 'wide', 'medium') else 'full'
     if cue in _CUES['scene']:
         return _SCENE_SCALE[cue]
     if cue in _CUES['detail']:
@@ -79,7 +82,7 @@ def choose_scale(text, brief, cue):
     suggested = brief.get('suggested_scale')
     if isinstance(suggested, str) and suggested in _SHOTS:
         return suggested
-    return 'close' if brief.get('preserve_subject') else 'medium'
+    return 'close' if brief.get('focus') == 'detail' else 'medium'
 
 
 def shot_rule(scale):
@@ -102,12 +105,14 @@ def framing(text, brief, count, empty, images):
     if images or brief.get('text') or brief.get('framing_fixed') or _FRAME.search(text) or _SCALE_WORDS.search(text):
         return ''
     people = brief.get('people')
-    if count >= 2 or (type(people) is int and people >= 2):
+    if empty:
+        group = 'scene'
+    elif brief.get('focus') == 'relation' or count >= 2 or (type(people) is int and people >= 2):
         group = 'interaction'
-    elif brief.get('preserve_subject') or re.search(r'羽毛|齿轮|小物件|挂坠|戒指|怀表|钥匙', text):
+    elif brief.get('focus') == 'detail' or re.search(r'羽毛|齿轮|小物件|挂坠|戒指|怀表|钥匙', text):
         group = 'detail'
     else:
-        group = 'scene' if empty else 'open'
+        group = 'open'
     recent = _recent[group]
     cue = choice([cue for cue in _CUES[group] if cue not in recent])
     recent.append(cue)
@@ -158,11 +163,11 @@ def art_direction(brief, selected, empty, scale, text):
     count = max(len(selected), people if type(people) is int else 0)
     if empty:
         group = 'empty'
-    elif count >= 2:
+    elif brief.get('focus') == 'relation' or count >= 2:
         group = 'cast'
     elif count:
         group = 'solo'
-    elif brief.get('preserve_subject') or scale in ('macro', 'close') or re.search('羽毛|齿轮|怀表|静物',text):
+    elif brief.get('focus') == 'detail' or scale in ('macro', 'close') or re.search('羽毛|齿轮|怀表|静物',text):
         group = 'detail'
     else:
         group = 'place'
@@ -216,7 +221,18 @@ Choose medium for a waist-up pairing, full for head-to-toe action, close for a s
 Include visual_hinge as a short statement of the concrete action and its visible consequence
 or what is absent while the place carries on. Base it on the supplied facts. Do not invent a pose or new events.
 Set framing_fixed=true when a specific viewpoint, crop, camera angle or composition is requested.
-Use queries only for publicly identified fictional or cultural entities from story.
+Separate visible participants from lettering and background lore. Include subjects as up to four
+short verbatim subject names from the story, excluding absent people and printed text.
+Set focus="relation" when two or more subjects must be seen together to read the action, including
+a rider and mount. Favor a full shot for a mounted rider unless the user specifies the crop.
+Use focus="detail" only for an actual small focal detail, otherwise "scene".
+An animal or required prop alone does not imply a close-up. Preserve explicit framing.
+For depicted historical figures only, add appearance as a JSON object keyed by the exact subject
+name. Each value is a short English visual sketch of role, era and distinctive silhouette or attire,
+without a personal name, unique title or invented physical facts. Respect user changes.
+Use queries only for public fictional, historical or cultural entities named in the story.
+Set query_kind="historical" only for a named historical figure, never a private individual.
+For other public characters use "character", otherwise "setting".
 """, json.dumps(payload, ensure_ascii=False), 'plan')
     try:
         d = json.loads(plan)
@@ -236,11 +252,17 @@ Use queries only for publicly identified fictional or cultural entities from sto
     if world and place and '终末地' in world and place=='武陵':
         evidence = [WULING]
     elif search and (entity or (world and place)):
-        keys = [world,place] if world and place else [entity]
+        kind = d.get('query_kind')
+        if entity and kind in ('historical', 'character'):
+            keys = [entity]
+            suffix = ' 历史画像 冠服 形象' if kind == 'historical' else ' 官方 角色设定 外观'
+        else:
+            keys = [world, place] if world and place else [entity]
+            suffix = ' 官方 环境美术 外观 视觉设计'
         if not any(k.casefold() in str(refs).casefold() for k in keys):
             yield dict(stage='searching', message='正在核对公开设定')
             try:
-                hits=search(' '.join(keys)+' 官方 环境美术 外观 视觉设计')
+                hits=search(' '.join(keys)+suffix)
                 for item in hits[:4]:
                     if not isinstance(item,dict):
                         continue
@@ -253,6 +275,16 @@ Use queries only for publicly identified fictional or cultural entities from sto
                 warnings.append('检索失败，按原文构图')
             if not evidence and not warnings:
                 warnings.append('未核实设定，按原文构图')
+    subjects = d.get('subjects')
+    if isinstance(subjects, list) and not empty:
+        payload['subjects'] = [v for v in subjects if isinstance(v, str) and 0 < len(v) <= 64
+                               and v in original and v not in plan['text']][:4]
+        appearance = d.get('appearance')
+        if isinstance(appearance, dict):
+            cues = {name: appearance[name].strip() for name in payload['subjects']
+                    if isinstance(appearance.get(name), str) and 0 < len(appearance[name].strip()) <= 240}
+            if cues:
+                payload['appearance'] = cues
     cue = framing(original, d, len(selected), empty, images)
     scale = choose_scale(original, d, cue)
     label, prefix, _ = _SHOTS[scale]
@@ -271,6 +303,13 @@ Use queries only for publicly identified fictional or cultural entities from sto
     if empty:
         payload['after_scene']={k:d.get(k) for k in ('remains','absent','moment','people')}
     special=[]
+    if payload.get('appearance'):
+        special.append('Use the appearance sketches as optional visual material, subject to the actual request, '
+                       'reference images and evidence. Refer to each by a simple role. Never copy a historical '
+                       'name or its translated title into prose. Keep requested lettering and selected triggers.')
+    if d.get('focus') == 'relation' and not empty and scale in ('medium', 'full', 'wide', 'extreme'):
+        special.append('Establish the participants and their visible relationship together in the opening sentence. '
+                       'Keep each recognizable in this shot. A prop or fragment cannot stand in for either.')
     if re.search('黑白|单色|monochrome',original,re.I):
         special.append('Keep the requested limited palette and use value for contrast.')
     if re.search('漂浮|悬浮|悬空',original):
@@ -296,7 +335,7 @@ Use queries only for publicly identified fictional or cultural entities from sto
     if re.search('漂浮|悬浮|悬空',original) and not re.search('float|hover|levitat|suspend|airborne|aloft|hangs? in',caption,re.I):
         warnings.append('请核对悬空关系')
     # Accept an echoed matching prefix, but never send two conflicting scales.
-    opening = re.match(r'^(?:an? )?(extreme wide shot|wide shot|medium close-up|close-up|medium shot|full shot|macro shot)\b', caption, re.I)
+    opening = re.match(r'^(?:(?:in|from) )?(?:the |an? )?(extreme wide shot|wide shot|medium close-up|close-up|medium shot|full shot|macro shot)\b', caption, re.I)
     if opening and opening[1].lower()!=prefix.lower():
         raise ValueError('返回的景别与构图要求冲突，已保留原文，请重试')
     if not opening:

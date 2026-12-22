@@ -1,6 +1,6 @@
 {
   "prompt": "A ceramic teapot on a wooden table beside a rain-streaked window, painted in soft watercolor with muted greens and warm amber light.",
-  "negative": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+  "negative": "worst quality, bad anatomy, watermark, jpeg artifact",
   "width": 1024,
   "height": 1024,
   "steps": 50,

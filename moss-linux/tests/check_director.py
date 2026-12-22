@@ -108,6 +108,47 @@ class DirectorTests(unittest.TestCase):
         self.assertIn('error', self.expand())
         self.assertNotIn('draft', self.client.get(self.url).json)
 
+    def test_rider_and_mount_share_the_frame(self):
+        self.plan = dict(focus='relation', explicit_scale='auto', suggested_scale='close',
+                         preserve_subject=True, people=1, subjects=['秦始皇', '北极熊', 'unrelated', 1],
+                         appearance={'秦始皇': 'An emperor with a flat ceremonial crown', 'unrelated': 'extra'})
+        self.caption = 'In a full shot, a dark-robed emperor sits astride a polar bear.'
+        result = self.expand(draft='秦始皇骑北极熊')
+        self.assertEqual(result['shot_size'], 'full')
+        self.assertEqual(result['prompt'], self.caption)
+        self.assertEqual(len(self.calls), 2)
+        system, user = self.calls[-1]
+        self.assertIn(server._VISUAL_BRIEF, system['content'])
+        payload = json.loads(user['content'])
+        self.assertEqual(payload['subjects'], ['秦始皇', '北极熊'])
+        self.assertEqual(list(payload['appearance']), ['秦始皇'])
+        self.assertNotIn('特写', payload.get('optional_framing', ''))
+        self.plan.update(explicit_scale='close', framing_fixed=True, appearance=1)
+        self.caption = 'A braided rein curves through the fingers.'
+        self.assertEqual(self.expand(draft='秦始皇骑北极熊，只拍握缰绳的手部特写')['shot_size'], 'close')
+
+    def test_lookup_uses_one_public_subject(self):
+        self.plan = dict(focus='relation', query_kind='historical', queries=['秦始皇'],
+                         people=1, suggested_scale='full')
+        self.caption = 'A dark-robed emperor rides a polar bear.'
+        def lookup(query):
+            queries.append(query)
+            return []
+        queries = []
+        def run():
+            return list(story_compose.compose('秦始皇骑北极熊', '保留一根羽毛', [], [], '', '', [],
+                        lambda system, user, stage: json.dumps(self.plan) if stage == 'plan' else self.caption,
+                        server._extract_custom_prompt, lookup))[-1]
+        self.assertTrue(run()['done'])
+        self.assertEqual(len(queries), 1)
+        self.assertTrue(queries[0].startswith('秦始皇 '))
+        self.assertNotIn('北极熊', queries[0])
+        self.assertNotIn('羽毛', queries[0])
+        for invalid in ('秦始皇骑北极熊\\n保留一根羽毛', '未提供的实体', '秦始皇@'):
+            self.plan['queries'] = [invalid]
+            self.assertTrue(run()['done'])
+        self.assertEqual(len(queries), 1)
+
     def test_bundled_portrait_coverage(self):
         root = ROOT / 'library'
         rows = json.loads((root / 'characters_index.json').read_bytes())
