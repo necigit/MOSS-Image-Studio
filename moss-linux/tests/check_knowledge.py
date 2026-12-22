@@ -129,6 +129,32 @@ class KnowledgeChecks(unittest.TestCase):
         self.assertEqual(self.client.get('/api/kb/thumb?p=../private.webp').status_code, 400)
         self.assertEqual(self.client.get('/api/kb/thumb?p=characters_index.json').status_code, 400)
 
+    def test_restore_only_active_characters(self):
+        terms = dict(items=[dict(kind='character', key='hero_01', slot=3),
+                            dict(kind='character', key='hero_02', weight=0),
+                            dict(kind='artist', key='foo_(bar)')], full_tags=True)
+        refs = knowledge.describe(terms)
+        original = 'A sign reads "Hero 1". Hero 10 waves.'
+        caption = knowledge.keep_identities(original, refs)
+        self.assertEqual(caption, original + ' Featuring hero 1 from test series.')
+        self.assertEqual(knowledge.keep_identities(caption, refs), caption)
+        self.assertEqual(knowledge.keep_identities(original, knowledge.describe(dict(terms, enabled=False))), original)
+        self.assertEqual(knowledge.keep_identities('  ', refs), '  ')
+        self.assertEqual(server.local_caption('Hero 1 waves.', terms),
+                         '@foo (bar)\n\nHero 1 (test series) waves.')
+        self.assertEqual(server.local_caption(server.topic_albums.MARKER, terms),
+                         '@foo (bar)\n\n' + server.topic_albums.MARKER)
+
+    def test_series_and_namesakes(self):
+        refs = [dict(kind='character', text='Alex (East)', work='East'),
+                dict(kind='character', text='Alex', work='West')]
+        caption = knowledge.keep_identities('Two travelers.', refs)
+        self.assertEqual(caption, 'Two travelers. Featuring Alex from East, Alex from West.')
+        self.assertEqual(knowledge.keep_identities(caption, refs), caption)
+        named = 'Alex (East) greets Alex from West.'
+        self.assertEqual(knowledge.keep_identities(named, refs), named)
+        self.assertEqual(knowledge.keep_identities('Alex from EAST waves.', refs[:1]), 'Alex from EAST waves.')
+
     def test_state_saved_and_used_in_expansion(self):
         conv = self.client.post('/api/conversations', json={}).json
         terms = {'items': [{'kind': 'character', 'key': 'hero_24', 'weight': 1.8}], 'full_tags': True}
@@ -137,16 +163,50 @@ class KnowledgeChecks(unittest.TestCase):
         with patch.object(server, 'config', return_value={'model': 'deepseek-flash'}), \
                 patch.object(server, 'api_credentials', return_value=('https://example.com', 'test')), \
                 patch.object(server.requests, 'post') as model:
+            model.return_value.__enter__.return_value = model.return_value
             model.return_value.ok = True
             model.return_value.iter_lines.return_value = [
                 b'data: {"choices":[{"delta":{"content":"A hero."},"finish_reason":"stop"}]}',
                 b'data: [DONE]']
-            response = self.client.post('/api/expand_stream', json={'conversation_id': conv['id'], 'draft': 'portrait'}, buffered=True)
+            response = self.client.post('/api/expand_stream', json={
+                'conversation_id': conv['id'], 'draft': '@01挥手'}, buffered=True)
         self.assertEqual(response.status_code, 200)
         material = str(model.call_args.kwargs['json']['messages'])
         self.assertIn('hero 24', material)
         self.assertIn('blue hair', material)
         self.assertIn('strong', material)
+        self.assertIn('hero 24挥手', material)
+        self.assertIn(server._CAST_RULE, model.call_args.kwargs['json']['messages'][0]['content'])
+        event = json.loads(response.get_data(as_text=True).strip().splitlines()[-1][5:])
+        self.assertEqual(event['prompt'], 'A hero. Featuring hero 24 from test series.')
+        work = self.client.get('/api/conversations/' + conv['id']).json
+        self.assertEqual(work['draft']['caption'], event['prompt'])
+        preview = self.client.post('/api/kb/preview', json=dict(
+            conversation_id=conv['id'], terms=terms, prompt=event['prompt'])).json
+        self.assertEqual(preview['prompt'], event['prompt'])
+        paths = {key: {'exists': True, 'path': 'test'} for key in ('te', 'dit', 'vae')}
+        with patch.object(server, 'resolve', return_value=paths):
+            case = server.parameters(dict(prompt=event['prompt'], terms=terms), work)
+        self.assertEqual(case['prompt'], event['prompt'])
+
+    def test_edit_slots_and_name_rule(self):
+        terms = dict(items=[dict(kind='character', key='hero_08', slot=5)])
+        with patch.object(server, 'config', return_value=dict(model='deepseek-flash')), \
+                patch.object(server, 'api_credentials', return_value=('https://example.invalid', 'mock')), \
+                patch.object(server.requests, 'post') as model:
+            model.return_value.__enter__.return_value = model.return_value
+            model.return_value.ok = True
+            model.return_value.iter_lines.return_value = [
+                b'data: {"choices":[{"delta":{"content":"Hero 8 waves."},"finish_reason":"stop"}]}',
+                b'data: [DONE]']
+            response = self.client.post('/api/expand_stream', json=dict(
+                mode='edit', draft='A station.', instruction='@05挥手', terms=terms), buffered=True)
+        messages = model.call_args.kwargs['json']['messages']
+        self.assertIn('hero 8挥手', messages[-1]['content'])
+        final = json.loads(response.get_data(as_text=True).strip().splitlines()[-1][5:])
+        self.assertEqual(final['prompt'], 'Hero 8 (test series) waves.')
+        unselected = server._stream_expand_messages('custom', 'A rider.', '', [], '')
+        self.assertNotIn(server._CAST_RULE, unselected[0]['content'])
 
     def test_generation_composition_and_reload_metadata(self):
         terms = {'items': [{'kind': 'artist', 'key': 'foo_(bar)', 'weight': 1.6}]}

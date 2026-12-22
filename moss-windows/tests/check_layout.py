@@ -131,6 +131,16 @@ class LayoutChecks(unittest.TestCase):
                 text = model.call_args.args[0][-1]['content']
                 self.assertIn('red coat', text)
                 self.assertNotIn('green coat', text)
+                self.assertEqual(response.json['caption'], 'Violet (test series) waves.')
+            rows = [dict(id='R1', caption='She waves.'), dict(id='R2', caption='A gear.'),
+                    dict(id='R3', caption='Blue lettering.')]
+            answer = json.dumps(dict(summary='A station.', regions=rows))
+            with patch.object(server, 'llm', return_value=answer):
+                result = self.client.post('/api/layout/whole', json=dict(layout=editor, terms=terms)).json
+                self.assertEqual(result['captions']['R1'], 'She waves. Featuring Violet from test series.')
+                self.assertEqual(result['captions']['R2'], 'A gear.')
+                self.assertEqual(result['summary'], 'A station.')
+                self.assertNotIn('Unused', str(result))
             editor['cards'][0]['person'] = 'new'
             terms['items'][0]['key'] = 'new'
             with self.assertRaisesRegex(ValueError, '@03'):

@@ -214,15 +214,55 @@ def describe(state, include_artists=True):
         name = (record.get('trigger') or item['key']).split(',')[0].strip()
         text = ('@' + name.lstrip('@')) if item['kind'] == 'artist' else name.replace('_', ' ')
         details = []
+        row = dict(kind=item['kind'], text=text, emphasis=emphasis(item['weight']))
         if item['kind'] == 'character':
-            work = (record.get('copyright') or '').replace('_', ' ').strip()
+            work = (record.get('copyright') or record.get('family') or '').replace('_', ' ').strip()
+            row.update(work=work, number=f"{item['slot']:02d}")
             if work:
                 details.append(work)
             if state['full_tags']:
                 details.extend(t for t in record.get('tags') or [] if t.strip().casefold() != 'solo')
-        result.append({'kind': item['kind'], 'text': text, 'details': ', '.join(details),
-                       'emphasis': emphasis(item['weight'])})
+        result.append(dict(row, details=', '.join(details)))
     return result
+
+
+_LETTERING = re.compile(r'"[^"]*"|“[^”]*”|「[^」]*」|『[^』]*』')
+
+
+def _label(text, prose):
+    return re.search(r'(?<!\w)' + re.escape(text) + r'(?!\w)', prose, re.I)
+
+
+def keep_identities(caption, refs, *, raw_region=False):
+    """Restore active character triggers without copying appearance tags or editing lettering."""
+    if not caption.strip() and not raw_region:
+        return caption
+    missing = []
+    seen = set()
+    for ref in refs:
+        if not ref or ref.get('kind') != 'character' or not ref['text']:
+            continue
+        name, work = ref['text'], ref.get('work', '')
+        suffix = ' (' + work + ')'
+        if work and name.casefold().endswith(suffix.casefold()):
+            name = name[:-len(suffix)]
+        # Keep offsets stable so a name inside a printed title is never annotated.
+        prose = _LETTERING.sub(lambda m: ' ' * len(m[0]), caption)
+        match = _label(name, prose)
+        if raw_region and not match:
+            # Unexpanded regions keep the original full-tag option for their single bound subject.
+            identity = ', '.join(filter(None, (name, ref['details'])))
+            return identity + ('. ' + caption if caption else '')
+        need_work = work and not _label(work, prose)
+        if not match or (name.casefold() in seen and need_work):
+            missing.append(name + (' from ' + work if work else ''))
+        elif need_work:
+            caption = caption[:match.end()] + suffix + caption[match.end():]
+        seen.add(name.casefold())
+    if missing:
+        caption = caption.rstrip() + (' ' if caption.rstrip().endswith(('.', '!', '?')) else '. ')
+        caption += 'Featuring ' + ', '.join(dict.fromkeys(missing)) + '.'
+    return caption
 
 
 def counts(state):

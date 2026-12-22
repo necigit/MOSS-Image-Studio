@@ -78,6 +78,8 @@ class DirectorTests(unittest.TestCase):
         self.assertNotIn('local-artist', str(self.calls))
         data = json.loads(self.calls[-1][-1]['content'])
         self.assertIn('vocaloid', data['selected'][0]['details'])
+        self.assertIn('hatsune miku from vocaloid', result['prompt'])
+        self.assertNotIn('aqua hair', result['prompt'])
         self.assertIn('aqua hair', data['selected'][0]['details'])
         self.assertTrue(self.calls[-1][0]['content'].endswith('TEST_TAIL'))
 

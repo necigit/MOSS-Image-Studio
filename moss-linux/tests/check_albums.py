@@ -91,6 +91,8 @@ class Albums(unittest.TestCase):
                 self.assertNotIn('unit-test-',str(messages))
             for case in self.cases:
                 self.assertEqual([w for _,w in case['loras']],weights)
+                self.assertEqual(case['prompt'].count('amber'), 1)
+                self.assertEqual(case['prompt'].count('violet'), 1)
             terms[-1]['key']='new_character'
             response=self.client.post(self.url,json=dict(self.theme,op='start',count=1))
             self.assertEqual(response.status_code,400)

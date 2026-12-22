@@ -231,9 +231,11 @@ def upstream_prompt_scope(terms):
                                or (item['kind'] == 'style' and item['key'] in knowledge.index('style'))]}, scrub
 
 
-def local_artist_prompt(prompt, terms):
-    tags = [row['text'] for row in knowledge.describe({**terms, 'items': [
-        item for item in terms['items'] if item['kind'] == 'artist']})]
+def local_caption(prompt, terms):
+    refs = knowledge.describe(terms)
+    tags = [row['text'] for row in refs if row['kind'] == 'artist']
+    if topic_albums.MARKER not in prompt:
+        prompt = knowledge.keep_identities(prompt, refs)
     return ', '.join(tags) + '\n\n' + prompt if tags else prompt
 
 
@@ -640,7 +642,7 @@ def preview_terms():
                 key = path.relative_to(loras_root().resolve()).as_posix()
                 row = cached_lora_info(path, lora_index())
                 label.update(name=row.get('title') or path.stem, thumb=lora_thumbnail_url(key, path))
-    return jsonify(prompt=local_artist_prompt(prompt, terms) if is_final_caption(prompt, work) else knowledge.compose(prompt, terms),
+    return jsonify(prompt=local_caption(prompt, terms) if is_final_caption(prompt, work) else knowledge.compose(prompt, terms),
                    counts=knowledge.counts(terms), labels=labels)
 
 
@@ -827,15 +829,6 @@ def board_people(editor, terms, *, target=None):
     return people, relation.strip()
 
 
-def with_identity(item, ref):
-    caption = item['caption'].strip()
-    if not ref or re.search(r'(?<!\w)' + re.escape(ref['text']) + r'(?!\w)', caption, re.I):
-        return item
-    identity = ', '.join(filter(None, (ref['text'], ref['details'])))
-    return dict(item, caption=identity + ('. ' + caption if caption else ''))
-
-
-
 def compile_board(raw, width=None, height=None, terms=None):
     editor = validate_board(raw)
     draft = dict(editor['draft'])
@@ -858,7 +851,10 @@ def compile_board(raw, width=None, height=None, terms=None):
             if not card.get('result', '').strip():
                 raise ValueError(f'第 {i+1} 区暂无结果，请整体扩写或取消使用扩写结果')
             item = dict(item, caption=card['result'])
-        item = with_identity(item, people.get(card.get('person')))
+        identity = people.get(card.get('person'))
+        if identity:
+            text = knowledge.keep_identities(item['caption'].strip(), [identity], raw_region=not use_result)
+            item = dict(item, caption=text)
         if not item['caption'].strip():
             raise ValueError(f'请先识图或填写第 {i+1} 区的描述')
         if item['label'] == 'text' and not item.get('text', '').strip():
@@ -969,6 +965,12 @@ def pending_references():
             pass  # Show missing assets individually in the retry queue.
         pending.append(index)
     return jsonify(pending=pending)
+
+
+_CAST_RULE = """Each selected knowledge-base character is a required subject. Write their exact
+text (name) and work together on first mention, e.g. Name (Work), once per person. A work already
+in parentheses counts. Bind appearance and actions to that name. Do not reduce selected characters
+to roles or traits, even for historical namesakes. Never print their numeric aliases."""
 
 
 _VISUAL_BRIEF = """Before writing, separate visible subjects, their distinguishing features, the action between
@@ -1155,6 +1157,7 @@ def expand_board():
                  (str(cfg.get('custom_thinking_prompt') or '').strip() or DEFAULT_CUSTOM_THINKING))
     system = '\n'.join([direction, _AFFIRMATIVE_ONLY_RULE, _VISUAL_BRIEF, _POSE_AND_DENSITY,
                         _EDIT_RULES if edit else _NEW_CAPTION_BUDGET,
+                        _CAST_RULE + ' Apply only inside the assigned region.' if people else '',
                         _WEB_SEARCH_GUIDANCE if search else '', str(cfg.get('break_prompt') or ''), _BOARD_SYSTEM])
     reply = llm([{'role': 'system', 'content': system},
                  {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}],
@@ -1172,7 +1175,8 @@ def expand_board():
         if (not isinstance(row, dict) or set(row) != {'id', 'caption'}
                 or not isinstance(row['id'], str) or row['id'] not in regions or row['id'] in captions):
             raise ValueError('区域编号重复、未知或包含额外字段，已保留原结果')
-        captions[row['id']] = caption(row['caption'])
+        identity = regions[row['id']].get('identity')
+        captions[row['id']] = knowledge.keep_identities(caption(row['caption']), [identity])
     scene['result'] = caption(result['summary'])
     scene['useResult'] = True
     editor['scene'] = scene
@@ -1206,7 +1210,7 @@ def expand_region():
     system = prompts.REGION
     if not whole and card.get('person') in people:
         context['identity'] = people[card['person']]
-        system += ('\nUse identity for this character only. Keep the name and distinctive traits. '
+        system += ('\nUse identity for this character only. Keep the exact name, work and distinctive traits. '
                    'Explicit requests take priority. Use the image for pose and clothing, '
                    'never borrow another identity. Do not repeat unrelated characters.')
     if whole:
@@ -1241,7 +1245,7 @@ def expand_region():
     with _REGION_CALL:
         reply = llm([{'role': 'system', 'content': system}, {'role': 'user', 'content': content}], True)
     _, caption = prompts.parse_english_draft(reply)
-    return jsonify(caption=caption)
+    return jsonify(caption=knowledge.keep_identities(caption, [context.get('identity')]))
 
 
 @app.get('/api/layout/thumb/<name>')
@@ -1606,6 +1610,12 @@ def _stream_expand_messages(mode: str, draft: str, instruction: str, refs, break
         ])
     if refs:
         payload['knowledge_references'] = refs
+    if any(r['kind'] == 'character' for r in refs):
+        parts.append(_CAST_RULE)
+    else:
+        parts.append('Final name check: replace any historical personal name in the prose with a '
+                     'generic period role and concrete visible features. Preserve requested lettering '
+                     'and names explicitly requested in the output.')
     if ref_images:
         payload['attached_reference_images'] = [
             {'slot': f'Image {idx + 1}', 'note': img.get('note') or 'visual reference'}
@@ -1680,22 +1690,12 @@ def vision_asset_delete(name):
     return jsonify(ok=True, deleted=name, assets=_list_input_assets())
 
 
-def story_response(draft, instruction, images, cfg, terms, refs, scrub, web, requested, revision):
+def story_response(story, note, images, cfg, refs, scrub, web, requested, revision):
     import story_compose
-    if not 1 <= len(draft) <= 2000 or len(instruction)>1000:
-        raise ValueError('请在上方输入 1–2000 字画面描述，补充要求最多 1000 字')
-    names, cast = album_cast(terms)
-    def clean(text):
-        if re.search(r'@\d{3,}',text):
-            raise ValueError('人物编号范围为 @01 到 @20')
-        return scrub(topic_albums.resolve_people(text,names)).strip()
-    story, note = clean(draft), clean(instruction)
-    if not story:
-        raise ValueError('请输入有效的画面描述')
-    selected = scrub(cast) + [r for r in refs if r['kind']!='character']
-    for img in images:
-        img['note']=clean(img['note'])
+    selected = scrub(refs)
     rules=[prompts.FIDELITY, _AFFIRMATIVE_ONLY_RULE, _VISUAL_BRIEF, pose_rules(story, note), _NEW_CAPTION_BUDGET]
+    if any(r['kind'] == 'character' for r in selected):
+        rules.append(_CAST_RULE)
     def chat(system, user, stage):
         messages=[dict(role='system',content=system),dict(role='user',content=user)]
         return llm(messages, stage=='plan', provider=cfg, token_limit={'vision':512,'plan':896,'caption':3584}[stage],
@@ -1721,6 +1721,7 @@ def story_response(draft, instruction, images, cfg, terms, refs, scrub, web, req
                     scrub(str(cfg.get('break_prompt') or '')),rules,chat,_extract_custom_prompt,
                     search if web else None):
                 if event.get('done'):
+                    event['prompt'] = knowledge.keep_identities(event['prompt'], refs)
                     event.update(story_revision=revision,web_unavailable=requested and not web)
                 yield 'data: '+json.dumps(event,ensure_ascii=False)+'\n\n'
         except Exception as exc:
@@ -1764,19 +1765,33 @@ def expand_stream():
         revision = work.get('revision')
     terms = knowledge.validate(body.get('terms') if 'terms' in body else work.get('terms', {}))
     safe_terms, scrub = upstream_prompt_scope(terms)
-    refs = scrub(knowledge.describe(safe_terms))
+    refs = knowledge.describe(safe_terms)
+    names = character_numbers(refs)
+    if mode == 'story' and (not 1 <= len(draft) <= 2000 or len(instruction) > 1000):
+        raise ValueError('请在上方输入 1–2000 字画面描述，补充要求最多 1000 字')
+
+    def clean(text):
+        if re.search(r'@\d{3,}', text):
+            raise ValueError('人物编号范围为 @01 到 @20')
+        return scrub(topic_albums.resolve_people(text, names)).strip()
+
+    draft, instruction = clean(draft), clean(instruction)
+    for img in ref_images:
+        img['note'] = clean(img.get('note', ''))
+    if mode == 'story' and not draft:
+        raise ValueError('请输入有效的画面描述')
     bp = str(cfg.get('break_prompt', '') or '').strip()
     custom_thinking = str(cfg.get('custom_thinking_prompt', '') or '').strip()
     web_search = bool(body.get('web_search', False)) and urlsplit(base).hostname == 'api.deepseek.com'
     if mode == 'story':
-        return story_response(draft, instruction, ref_images, cfg, safe_terms, refs, scrub,
+        return story_response(draft, instruction, ref_images, cfg, refs, scrub,
                               web_search and urlsplit(base).scheme == 'https', bool(body.get('web_search')), revision)
     def build_messages(images):
         return _stream_expand_messages(
             mode,
-            str(scrub(draft)),
-            str(scrub(instruction)),
-            refs,
+            draft,
+            instruction,
+            scrub(refs),
             bp,
             custom_thinking,
             web_search=web_search,
@@ -1927,6 +1942,7 @@ def expand_stream():
             if not text:
                 yield f"data: {json.dumps({'error': '扩写返回为空，请重试或改用手动提示词'}, ensure_ascii=False)}\n\n"
                 return
+            text = knowledge.keep_identities(text, refs)
             if cid:
                 with LOCK:
                     try:
@@ -2077,7 +2093,7 @@ def parameters(body, work=None):
     case['terms'] = terms
     if not compiled_draft and terms['enabled'] and any(it['kind'] != 'lora' for it in terms['items']):
         case['base_prompt'] = prompt
-        case['prompt'] = local_artist_prompt(prompt, terms) if final_caption else knowledge.compose(prompt, terms)
+        case['prompt'] = local_caption(prompt, terms) if final_caption else knowledge.compose(prompt, terms)
     # 通用附加微调（各管线统一口径）：渲染 prompt 末尾追加，留空=不追加。
     # 放词条合成之后，保证无论直出/词条/区域画布最终 prompt 都带上了
     break_prompt = str(settings_snapshot.get('break_prompt', '') or '').strip()
@@ -2297,15 +2313,8 @@ def _jid_file(jid, suffix):
     return None
 
 
-def album_cast(terms):
-    names, cast = {}, []
-    for item in sorted(terms['items'], key=lambda i:i.get('slot',0)):
-        if item['kind']!='character' or not item['weight'] or not terms['enabled']:
-            continue
-        ref=knowledge.describe({**terms,'items':[item]})[0]
-        names[item['slot']]=ref['text']
-        cast.append(dict(ref, number=f"{item['slot']:02d}"))
-    return names, cast
+def character_numbers(refs):
+    return {int(r['number']): r['text'] for r in refs if r['kind'] == 'character'}
 
 
 def prepare_album(obj, marker):
@@ -2339,8 +2348,10 @@ def prepare_album(obj, marker):
     terms = case['terms']
     safe, scrub = upstream_prompt_scope(terms)
     # Artist names, LoRA filenames and trigger words stay in the local render template.
-    actors, cast = album_cast(safe)
-    style = knowledge.describe({**safe, 'items':[i for i in safe['items'] if i['kind']=='style']})
+    refs = knowledge.describe(safe)
+    actors = character_numbers(refs)
+    cast = sorted((r for r in refs if r['kind'] == 'character'), key=lambda r: r['number'])
+    style = [r for r in refs if r['kind'] == 'style']
     if terms['enabled']:
         style.extend(i['key'] for i in terms['items'] if i['kind']=='term' and i['weight'])
     theme = obj['theme']
@@ -2350,8 +2361,7 @@ def prepare_album(obj, marker):
     context.update(knowledge=style, characters=cast)
     system = '\n'.join((topic_albums.SYSTEM, _VISUAL_BRIEF, _POSE_AND_DENSITY, _NEW_CAPTION_BUDGET, cfg.get('custom_thinking_prompt') or DEFAULT_CUSTOM_THINKING,
                         cfg.get('break_prompt') or '',
-                        'Keep selected knowledge-base character names in plans and prompts. Keep each action, '
-                        'clothing and identity bound to its character. Never print numeric aliases.',
+                        _CAST_RULE if cast else '',
                         json.dumps(scrub(context), ensure_ascii=False, sort_keys=True)))
     if case['prompt'].count(marker)!=1:
         raise ValueError('主题参数无法固定，请检查附加词条')
@@ -2374,7 +2384,13 @@ def album_completion(frozen, dynamic, usage):
               {'role':'user','content':json.dumps(scrub(dynamic),ensure_ascii=False)}]
     try:
         reply=llm(messages,True,token_limit=4096,usage=usage,provider=cfg)
-        return board_json(reply)
+        result = board_json(reply)
+        if 'shots' in dynamic and isinstance(result.get('shots'), list):
+            refs = knowledge.describe(frozen['case']['terms'])
+            for shot in result['shots']:
+                if isinstance(shot, dict) and isinstance(shot.get('prompt'), str):
+                    shot['prompt'] = knowledge.keep_identities(shot['prompt'], refs)
+        return result
     except requests.RequestException:
         raise ValueError('扩写接口连接失败，请检查网络后继续') from None
 
