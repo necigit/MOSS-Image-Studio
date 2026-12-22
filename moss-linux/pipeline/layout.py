@@ -11,7 +11,9 @@ def validate_editor(editor):
     draft = editor.get('draft')
     if not isinstance(draft, dict):
         raise ValueError('缺少 Layout 草稿')
-    if len(draft.get('items', [])) > 32:
+    if not isinstance(draft.get('items'), list):
+        raise ValueError('区域须为列表')
+    if len(draft['items']) > 32:
         raise ValueError('最多 32 个区域')
     probe = copy.deepcopy(draft)
     summary = probe.get('summary')
@@ -19,8 +21,6 @@ def validate_editor(editor):
         raise ValueError('全局描述须为文本')
     if not summary['caption'].strip():
         summary['caption'] = 'unfinished draft'
-    if not isinstance(probe.get('items'), list):
-        raise ValueError('区域须为列表')
     for item in probe['items']:
         if not isinstance(item, dict) or not isinstance(item.get('caption'), str):
             raise ValueError('区域描述须为文本')
@@ -49,13 +49,3 @@ def validate_editor(editor):
     selected = editor.get('selected', 0)
     if type(selected) is not int or not 0 <= selected <= max(0, len(cards) - 1):
         raise ValueError('选中区域无效')
-    return copy.deepcopy(editor)
-
-
-def compile_editor(editor, width=None, height=None):
-    editor = validate_editor(editor)
-    draft = copy.deepcopy(editor['draft'])
-    if width is not None and (draft['width'] != width or draft['height'] != height):
-        raise ValueError('画布尺寸与生成尺寸不一致，请先缩放画布区域')
-    draft['items'] = [item for item, card in zip(draft['items'], editor['cards']) if card.get('enabled', True)]
-    return draft, compiler.compile_prompt(draft)

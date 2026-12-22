@@ -1,12 +1,15 @@
 import importlib.util
 import os
 import tempfile
+from pathlib import Path
 from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
 
 with tempfile.TemporaryDirectory(prefix='moss-sampling-check-') as folder:
     os.environ['MOSS_DATA'] = folder
     os.environ['MOSS_OUTPUT'] = folder
-    spec = importlib.util.spec_from_file_location('moss_sampling_check', '/app/server.py')
+    spec = importlib.util.spec_from_file_location('moss_sampling_check', ROOT / 'server.py')
     server = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(server)
     config = {'accel': False}
@@ -24,10 +27,10 @@ with tempfile.TemporaryDirectory(prefix='moss-sampling-check-') as folder:
         assert sampling(server.parameters(request)) == ('er_sde', 'sgm_uniform', 25, 2.5)
         assert sampling(server.parameters({**request, 'steps': 30})) == ('er_sde', 'sgm_uniform', 30, 2.5)
         config['accel'] = True
-        assert sampling(server.parameters(request)) == ('euler', 'simple', 8, 1)
+        assert sampling(server.parameters(request)) == ('euler', 'simple', 4, 1)
 
     import sys
-    sys.path.insert(0, '/app/pipeline')
+    sys.path.insert(0, str(ROOT / 'pipeline'))
     import bootstrap
     import comfy.model_sampling
     import comfy.samplers

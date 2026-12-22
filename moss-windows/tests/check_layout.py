@@ -37,6 +37,13 @@ class LayoutChecks(unittest.TestCase):
         stub.start()
         self.addCleanup(stub.stop)
 
+    def test_invalid_region_list_returns_bad_request(self):
+        for value in (None, 1, {}):
+            editor = example()
+            editor['draft']['items'] = value
+            response = self.client.post('/api/layout/compile', json={'layout': editor})
+            self.assertEqual(response.status_code, 400)
+
     def test_shared_pose_rules(self):
         for mode in ('custom', 'edit'):
             messages = server._stream_expand_messages(mode, 'Two performers', 'change the light', [], '', 'ink')

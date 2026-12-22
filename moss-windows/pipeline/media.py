@@ -1,38 +1,6 @@
-import json
-from pathlib import Path
-
 from PIL import Image, ImageOps
 
 PAGE_SIZE = 12
-
-
-def _sys(data):
-    return data / '_system'
-
-
-def read(path):
-    return json.loads(path.read_text(encoding='utf-8'))
-
-
-def images(data, output):
-    clusters = {path.stem: read(path) for path in (data / 'works').glob('*.json')}
-    rows = []
-    for base, locked in ((output / 'renders', False), (output / 'keeps', True)):
-        if not base.is_dir():
-            continue
-        for path in base.glob('*.json'):
-            image = path.with_suffix('.png')
-            if not image.is_file():
-                continue
-            value = read(path)
-            cluster = clusters.get(value.get('conversation_id'), {})
-            case = value.get('case', {})
-            title = cluster.get('title') or ('已锁定画作' if locked else '未归属工作簇')
-            rows.append({'id': path.stem, 'name': image.name, 'conversation_id': value.get('conversation_id'),
-                         'title': ('🔒 ' if locked else '') + title, 'created': image.stat().st_mtime,
-                         'seed': case.get('seed'), 'width': case.get('width'), 'height': case.get('height'),
-                         'locked': locked})
-    return sorted(rows, key=lambda item: (item['created'], item['id']), reverse=True)
 
 
 def paginate(items, page):
@@ -55,7 +23,7 @@ def thumbnail(data, jid, output):
             source = locked_src
         else:
             raise ValueError('图片不存在')
-    folder = _sys(data) / 'thumbnails'
+    folder = data / '_system' / 'thumbnails'
     folder.mkdir(exist_ok=True)
     target = folder / (jid + '.webp')
     if not target.exists() or target.stat().st_mtime_ns < source.stat().st_mtime_ns:

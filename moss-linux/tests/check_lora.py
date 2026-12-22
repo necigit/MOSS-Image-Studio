@@ -21,7 +21,7 @@ class LoraChecks(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        self.models = Path(self.folder.name)
+        self.models = Path(self.folder.name).resolve()
         self.root = self.models / 'loras/MOSS'
         (self.root / '画风类/嵌套').mkdir(parents=True)
         (self.root / '角色类').mkdir()

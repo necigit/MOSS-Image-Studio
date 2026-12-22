@@ -32,7 +32,7 @@ class Albums(unittest.TestCase):
         self.aid = self.client.post('/api/albums',json=self.theme).json['id']
         self.url = '/api/albums/'+self.aid
         for p in [patch.object(s,'config',side_effect=lambda:self.cfg.copy()),
-                  patch.object(s,'resolve',side_effect=lambda:self.models.copy()),
+                  patch.object(s,'resolve',side_effect=lambda cfg=None: self.models.copy()),
                   patch.object(s.requests,'post',side_effect=self.upstream),
                   patch.object(s,'run_worker',side_effect=self.run_worker)]:
             p.start()

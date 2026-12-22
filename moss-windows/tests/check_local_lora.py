@@ -41,7 +41,7 @@ if __name__ == '__main__':
     assert listing['info']['other.safetensors']['source'] == 'TXT'
     assert server.resolve_lora(key, -4) == (str(model), -4)
     assert server.lora_trigger_text(str(model)) == 'blue sky'
-    server.resolve = lambda: {'dit': {'path': 'mock', 'exists': True}}
+    server.resolve = lambda cfg=None: {'dit': {'path': 'mock', 'exists': True}}
     case = server.parameters({'prompt': 'test', 'terms': {'items': [
         {'kind': 'lora', 'key': key, 'weight': -3.5}]}})
     assert case['loras'] == [(str(model), -3.5)]

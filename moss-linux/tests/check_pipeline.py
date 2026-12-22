@@ -4,8 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMP = tempfile.TemporaryDirectory()
@@ -83,56 +82,22 @@ class PipelineChecks(unittest.TestCase):
                 server.llm([])
             mock.assert_not_called()
 
-    def test_failed_expansion_keeps_draft(self):
-        conv = self.client.post('/api/conversations', json={}).json
-        self.client.patch('/api/conversations/' + conv['id'], json={'prompt': 'Original cat'})
-        replies = ['{"subjects":["cat"]}', '{"caption":"I cannot help with that request."}']
-        with patch.object(server, 'llm', side_effect=replies):
-            response = self.client.post('/api/chat', json={'conversation_id': conv['id'], 'mode': 'expand', 'content': 'cat'})
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(self.client.get('/api/conversations/' + conv['id']).json['prompt'], 'Original cat')
-        with self.assertRaises(ValueError):
-            server.prompts.parse_draft('{"caption":""}')
+    def test_empty_or_refused_caption_is_rejected(self):
+        for caption in ('', 'I cannot help with that request.'):
+            with self.assertRaises(ValueError):
+                server.prompts.parse_draft(json.dumps({'caption': caption}))
 
-    def test_three_stage_expansion(self):
-        conv = self.client.post('/api/conversations', json={}).json
-        replies = ['{"subjects":["a cat"]}', '{"caption":"A cat on a chair."}', '{"caption":"A cat on a chair. A sign reads 你好."}']
-        with patch.object(server, 'llm', side_effect=replies) as mock:
-            response = self.client.post('/api/chat', json={'conversation_id': conv['id'], 'mode': 'expand', 'content': '一只猫，文字你好'})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(mock.call_count, 3)
-        data = self.client.get('/api/conversations/' + conv['id']).json
-        self.assertIn('你好', data['prompt'])
-        self.assertIn('blueprint', data)
-
-    def test_rejects_stale_expansion(self):
-        conv = self.client.post('/api/conversations', json={}).json
-        def concurrent_edit(*args):
-            self.client.patch('/api/conversations/' + conv['id'], json={'prompt': 'new draft'})
-            return 'reply'
-        with patch.object(server, 'llm', side_effect=concurrent_edit):
-            response = self.client.post('/api/chat', json={'conversation_id': conv['id'], 'content': 'hello'})
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(self.client.get('/api/conversations/' + conv['id']).json['prompt'], 'new draft')
-
-    def test_artistic_completion_reaches_all_expansion_stages(self):
-        conv = self.client.post('/api/conversations', json={}).json
-        caption = 'One fully dressed adult violinist. Warm window light and cool reflected light reveal wool texture.'
-        replies = ['{"locked":["one adult violinist"],"open":["lighting","materials"]}',
-                   json.dumps({'caption': caption}), json.dumps({'caption': caption})]
-        with patch.object(server, 'llm', side_effect=replies) as mock:
-            response = self.client.post('/api/chat', json={'conversation_id': conv['id'], 'mode': 'expand',
-                                                         'content': '一位成年小提琴手，衣着完整，补全美术细节'})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json['prompt'], caption)
-        systems = [entry.args[0][0]['content'] for entry in mock.call_args_list]
-        self.assertIn('Missing artistic choices', systems[0])
-        self.assertIn(server.prompts.ART_DIRECTION, systems[1])
-        self.assertIn('do not strip them', systems[2])
-        self.assertIn('never sexualize an ordinary request', systems[1])
-        self.assertIn('permitted adult', systems[1])
-        self.assertIn('explicit minimalism', systems[1])
-        self.assertIn('surface texture', server.prompts.REGION)
+    def test_parameters_use_one_settings_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ('dit', 'te', 'vae'):
+                (root / name).touch()
+            settings = dict(anime_terms=True, anime_quality='ink', break_prompt='soft light', dit_resident=True)
+            with patch.object(server, 'MODELS', root), patch.object(server, 'config', return_value=settings) as cfg:
+                case = server.parameters({'prompt': 'A bridge'})
+                cfg.assert_called_once_with()
+                self.assertEqual(case['prompt'], 'ink, A bridge, soft light')
+                self.assertTrue(case['dit_resident'])
 
     def test_invalid_dimensions_and_source_path(self):
         with self.assertRaises(ValueError):

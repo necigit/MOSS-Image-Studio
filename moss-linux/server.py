@@ -123,8 +123,9 @@ def _pick_weight_in_dir(subdir: Path) -> Path | None:
     return files[0] if files else None
 
 
-def resolve():
-    cfg = config()
+def resolve(cfg=None):
+    if cfg is None:
+        cfg = config()
     result = {}
     for kind, raw_name in (cfg.get('models') or _DEFAULT_MODELS_MAP).items():
         name = str(raw_name or kind).strip()
@@ -159,16 +160,17 @@ def loras_root() -> Path | None:
     return root if root.is_dir() else None
 
 
-def reserved_lora():
-    return Path(config().get('models', {}).get('accel_lora') or '').name
+def reserved_lora(cfg=None):
+    cfg = config() if cfg is None else cfg
+    return Path(cfg.get('models', {}).get('accel_lora') or '').name
 
 
 def lora_index():
     return read(SYS / 'lora-index.json', {'info': {}, 'removed': []})
 
 
-def resolve_lora(name: str, strength: float):
-    path = lora_info.match(loras_root(), name, lora_index()['removed'], reserved_lora())
+def resolve_lora(name: str, strength: float, cfg=None):
+    path = lora_info.match(loras_root(), name, lora_index()['removed'], reserved_lora(cfg))
     return (str(path), strength) if path else None
 
 
@@ -459,11 +461,12 @@ def index():
 
 @app.get('/api/health')
 def health():
-    models = resolve()
+    settings_snapshot = config()
+    models = resolve(settings_snapshot)
     return jsonify(ok=all(item['exists'] for item in models.values()), models=models, active=ACTIVE,
                    sampling_profile=sampling_profile(models['dit']['path']),
-                   te={'enabled': config().get('te_cpu_resident', False), **TE.status()},
-                   render={'enabled': config().get('dit_resident', False), **RENDER.status()})
+                   te={'enabled': settings_snapshot.get('te_cpu_resident', False), **TE.status()},
+                   render={'enabled': settings_snapshot.get('dit_resident', False), **RENDER.status()})
 
 
 # -- 可选外置显存协调服务（通过 HOUSEKEEPER_URL 配置；独立部署默认直管本机 TE/DiT） --
@@ -1963,8 +1966,9 @@ def parameters(body, work=None):
     prompt_pure = prompt
     if compiled_draft and 'summary' in compiled_draft:
         prompt = compiled_draft['summary']['caption']
-    accel = bool(config().get('accel', False))
-    paths = resolve()
+    settings_snapshot = config()
+    accel = bool(settings_snapshot.get('accel', False))
+    paths = resolve(settings_snapshot)
     required = ('accel_lora',) if accel else ()
     missing = [key for key, value in paths.items()
                if not value['exists'] and (key in ('dit', 'te', 'vae') or key in required)]
@@ -1972,10 +1976,10 @@ def parameters(body, work=None):
         raise ValueError('模型不完整（缺少 ' + ', '.join(missing) + '），请检查 /api/health')
     terms = knowledge.validate(body.get('terms', {}))
     # 备用词表：正面质量词前置 + 负面词整串替换
-    anime = bool(config().get('anime_terms', False))
-    anime_neg = str(config().get('anime_negative', '') or '').strip()
+    anime = bool(settings_snapshot.get('anime_terms', False))
+    anime_neg = str(settings_snapshot.get('anime_negative', '') or '').strip()
     if anime:
-        anime_q = str(config().get('anime_quality', '') or '').strip()
+        anime_q = str(settings_snapshot.get('anime_quality', '') or '').strip()
         if anime_q:
             prompt = anime_q + ', ' + prompt
     # 权重区 LoRA（kind='lora'，cart 预留项启用）：解析挂载路径 + 同名 .txt 扳机词提到 prompt 最前
@@ -1987,7 +1991,7 @@ def parameters(body, work=None):
             continue
         if accel and Path(it['key']).name == Path(paths['accel_lora']['path']).name:
             raise ValueError('加速 LoRA 不能重复挂载')
-        hit = resolve_lora(it['key'], it['weight'])
+        hit = resolve_lora(it['key'], it['weight'], settings_snapshot)
         if hit:
             lora_paths.append(hit)
             tw = lora_trigger_text(hit[0])
@@ -2026,9 +2030,9 @@ def parameters(body, work=None):
         case['scheduler'] = _req_scheduler
     elif accel:
         case['accel_sigmas'] = list(_ACCEL_4STEP_SIGMAS)
-    case['te_cpu_resident'] = bool(config().get('te_cpu_resident', False))
-    case['dit_resident'] = bool(config().get('dit_resident', False))
-    case['te_gpu_encode'] = bool(config().get('te_gpu_encode', True))
+    case['te_cpu_resident'] = bool(settings_snapshot.get('te_cpu_resident', False))
+    case['dit_resident'] = bool(settings_snapshot.get('dit_resident', False))
+    case['te_gpu_encode'] = bool(settings_snapshot.get('te_gpu_encode', True))
     if compiled_draft:
         case['layout'] = editor
     case['terms'] = terms
@@ -2037,12 +2041,15 @@ def parameters(body, work=None):
         case['prompt'] = local_artist_prompt(prompt, terms) if final_caption else knowledge.compose(prompt, terms)
     # 通用附加微调（各管线统一口径）：渲染 prompt 末尾追加，留空=不追加。
     # 放词条合成之后，保证无论直出/词条/区域画布最终 prompt 都带上了
-    break_prompt = str(config().get('break_prompt', '') or '').strip()
+    break_prompt = str(settings_snapshot.get('break_prompt', '') or '').strip()
     if break_prompt:
         case['prompt'] = f"{case['prompt']}, {break_prompt}" if case['prompt'] else break_prompt
     if compiled_draft and 'summary' in compiled_draft:
-        compiled_draft['summary']['caption'] = case['prompt']
-        case['prompt'] = layout.compiler.compile_prompt(compiled_draft)
+        if case['prompt'] == compiled_draft['summary']['caption']:
+            case['prompt'] = prompt_pure
+        else:
+            compiled_draft['summary']['caption'] = case['prompt']
+            case['prompt'] = layout.compiler.compile_prompt(compiled_draft)
     if case['seed'] < 0:
         case['seed'] = int.from_bytes(os.urandom(4), 'little')
     if case['seed'] >= 2 ** 64:
