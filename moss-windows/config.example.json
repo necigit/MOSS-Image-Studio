@@ -14,7 +14,7 @@
   },
   "accel": false,
   "dit_resident": true,
-  "te_cpu_resident": true,
+  "te_cpu_resident": false,
   "te_gpu_encode": true,
   "anime_terms": false,
   "anime_quality": "masterpiece, best quality, very aesthetic, ultra-detailed, high contrast,",

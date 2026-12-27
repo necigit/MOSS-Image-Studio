@@ -1,3 +1,4 @@
+"""Single and resident worker launch settings, shared by both engines."""
 import atexit
 import json
 import os
@@ -5,40 +6,46 @@ import subprocess
 import sys
 
 
-class _ResidentWorker:
-    """One long-lived worker speaking newline-delimited JSON over stdio."""
+def worker_command(root, backend, action):
+    if backend == 'torch':
+        return [os.getenv('MOSS_TORCH_PYTHON') or sys.executable, '-I', '-B', '-X', 'utf8',
+                str(root / 'runtime/torch_worker.py'), action]
+    if backend != 'comfy':
+        raise ValueError('Unknown inference backend')
+    return [sys.executable, str(root / 'runtime/worker.py'), action]
 
-    _cpu_when_idle = False
 
+class _Resident:
     def __init__(self, root):
+        self.batch_gpu = False
         self.root = root
         self.process = None
-        self._cpu = False
+        self.backend = None
         atexit.register(self.stop)
 
     def status(self):
         process = self.process
         alive = process is not None and process.poll() is None
-        cpu = self._cpu if alive else self._cpu_when_idle
-        return {'running': alive, 'pid': process.pid if alive else None, 'device': 'cpu' if cpu else 'cuda'}
+        cuda = self.action == 'serve-render' or (alive and self.batch_gpu)
+        return {'running': alive, 'pid': process.pid if alive else None,
+                'backend': self.backend if alive else None, 'device': 'cuda' if cuda else 'cpu'}
 
-    def _start(self, action, *, cpu=False):
-        if self.status()['running']:
-            return self.process
-        self.stop()
-        self._cpu = cpu
-        env = {**os.environ, 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
-        if cpu:
-            env.update(MOSS_CPU='1', CUDA_VISIBLE_DEVICES='')
-        self.process = subprocess.Popen(
-            [sys.executable, str(self.root / 'runtime/worker.py'), action],
-            cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding='utf-8', errors='replace', bufsize=1, env=env,
-            start_new_session=os.name != 'nt')
+    def start(self, batch_gpu=False, backend='comfy'):
+        if (not self.status()['running'] or backend != self.backend or self.batch_gpu != batch_gpu):
+            self.stop()
+            environment = {**os.environ, 'PYTHONUTF8':'1', 'PYTHONIOENCODING':'utf-8'}
+            if self.action == 'serve' and not batch_gpu:
+                environment.update(MOSS_CPU='1', CUDA_VISIBLE_DEVICES='')
+            self.batch_gpu = batch_gpu
+            self.process = subprocess.Popen(worker_command(self.root, backend, self.action),
+                cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding='utf-8', errors='replace', bufsize=1, env=environment,
+                start_new_session=os.name != 'nt')
+            self.backend = backend
         return self.process
 
-    def _send(self, **paths):
-        self.process.stdin.write(json.dumps({key: str(path) for key, path in paths.items()}) + '\n')
+    def _submit(self, **paths):
+        self.process.stdin.write(json.dumps({k:str(p) for k,p in paths.items()}) + '\n')
         self.process.stdin.flush()
 
     def stop(self):
@@ -54,21 +61,23 @@ class _ResidentWorker:
                 if stream:
                     stream.close()
             self.process = None
+            self.backend = None
 
 
-class ResidentEncoder(_ResidentWorker):
-    _cpu_when_idle = True
-
-    def start(self, batch_gpu=False):
-        return self._start('serve', cpu=not batch_gpu)
+class ResidentEncoder(_Resident):
+    action = 'serve'
 
     def submit(self, case, output):
-        self._send(case=case, output=output)
+        self._submit(case=case, output=output)
 
 
-class ResidentRenderer(_ResidentWorker):
-    def start(self):
-        return self._start('serve-render')
+class ResidentRenderer(_Resident):
+    action = 'serve-render'
+
+    def encode_once(self, case, output):
+        if self.backend != 'torch':
+            raise ValueError('Shared encoding requires MOSS Torch')
+        self._submit(case=case, output=output, action='encode')
 
     def submit(self, case, conditioning, output):
-        self._send(case=case, conditioning=conditioning, output=output)
+        self._submit(case=case, conditioning=conditioning, output=output)

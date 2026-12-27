@@ -29,9 +29,9 @@ window.fetch = async (url, options = {}) => {
   else if (pathname === '/api/kb/preview') result = {prompt: 'Compiled semantic references'};
   else if (pathname === '/api/works') result = {items: [], page: 1, pages: 1, total: 0};
   else if (pathname === '/api/expand_stream') {
-    const current = conversations.get(body.conversation_id);
-    conversations.set(body.conversation_id, {...current, prompt: 'Expanded portrait', messages: []});
-    return new Response('data: {"done":true,"prompt":"Expanded portrait"}\n\n');
+    assert.equal(body.defer_commit, true);
+    assert.equal(conversations.get(body.conversation_id).prompt, body.draft);
+    return new Response('data: {"stage":"checking"}\n\ndata: {"done":true,"prompt":"Expanded portrait","caption_revision":7}\n\n');
   } else if (pathname === '/api/generate') result = {id: 'c'.repeat(32)};
   else if (pathname.startsWith('/api/jobs/')) result = {status: 'cancelled', stage: 'sampling', seed: 1};
   return {ok: true, text: async () => JSON.stringify(result), json: async () => result};
@@ -66,6 +66,10 @@ const change = (id, type = 'change') => element(id).dispatchEvent(new window.Eve
   const expansion = calls.findLast(call => call.url === '/api/expand_stream');
   assert.equal(expansion.body.mode, 'custom');
   assert.equal(expansion.body.draft, 'Original portrait');
+  const commit = calls.findLast(call => call.body?.caption_revision === 7);
+  assert.equal(commit.method, 'PATCH');
+  assert.equal(commit.body.prompt, 'Expanded portrait');
+  assert.equal(conversations.get(first).prompt, 'Expanded portrait');
   assert.equal(element('prompt').value, 'Expanded portrait');
   assert.equal(element('originalPromptText').textContent, 'Original portrait');
   element('restoreOriginal').click(); assert.equal(element('prompt').value, 'Original portrait');

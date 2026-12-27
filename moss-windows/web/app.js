@@ -655,6 +655,7 @@ async function runExpand() {
   if (busy) return;
   const mode = expandMode;
   const story = mode === 'story';
+  let captionRevision = null;
   let storyResult = null;
   const draft = $('prompt').value.trim();
   const instruction = $('expandInstruction')?.value.trim() || '';
@@ -718,6 +719,7 @@ async function runExpand() {
       signal: expandAbort.signal,
       body: JSON.stringify({
         conversation_id: current,
+        defer_commit: true,
         mode,
         draft,
         instruction,
@@ -735,7 +737,7 @@ async function runExpand() {
     }
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
-    let buf = '', acc = '', gotOutput = false, webUnavailable = false;
+    let buf = '', webUnavailable = false;
     let edited = '';
     const handleSsePart = part => {
       const line = part.trim();
@@ -757,32 +759,17 @@ async function runExpand() {
       } else if (payload.stage === 'thinking') {
         setExpandStatus(`整理构图要点…`);
       } else if (payload.stage === 'writing') {
-        setExpandStatus('正在写入提示词…');
-      }
-      // Autosave can run while streaming. Keep partial edits out of the draft.
-      if (payload.chunk && mode === 'edit') {
-        if (!gotOutput) setExpandStatus('正在微调画面描述…');
-        gotOutput = true;
-      } else if (payload.chunk) {
-        acc += payload.chunk;
-        gotOutput = true;
-        if (cid === current) $('prompt').value = acc;
+        setExpandStatus('正在扩写…');
+      } else if (payload.stage === 'checking') {
+        setExpandStatus('校验英文和画内文字…');
       }
       if (payload.done) {
         webUnavailable = Boolean(payload.web_unavailable);
         if (Array.isArray(payload.web_sources)) webSourcesCount = payload.web_sources.length;
         if (payload.vision_used) visionUsedCount = payload.vision_count || refImages.length;
         if (payload.vision_fallback) visionFallback = true;
-        if (payload.prompt) {
-          gotOutput = true;
-          if (mode === 'edit') edited = payload.prompt;
-          else if (cid === current) $('prompt').value = payload.prompt;
-        }
-        if (payload.thought && $('customThoughtBox') && $('customThoughtText')) {
-          $('customThoughtText').textContent = payload.thought;
-          $('customThoughtBox').open = false;
-          $('customThoughtBox').hidden = false;
-        }
+        edited = payload.prompt || '';
+        captionRevision = payload.caption_revision;
       }
     };
     while (true) {
@@ -814,20 +801,16 @@ async function runExpand() {
                        web_unavailable && '当前接口未启用联网',...warnings].filter(Boolean).join(' · '));
       return;
     }
-    if (mode === 'edit') {
-      if (!edited.trim()) throw new Error('微调未完整返回，已保留原文。');
-      if ($('prompt').value !== original) {
-        await savePrompt();
-        setExpandStatus('提示词已手动修改，本次微调未覆盖。');
-        return;
-      }
-      $('prompt').value = edited;
-    } else if (!gotOutput && !$('prompt').value.trim()) {
-      $('prompt').value = original;
-    }
-    if (original.trim()) window.mossStudio?.captureOriginalOnce(original);
-    await savePrompt();
+    if (!edited.trim() || expandAbort.signal.aborted || captionRevision == null)
+      throw new Error('扩写未完整返回，已保留原文。');
+    if ($('prompt').value !== original || $('expandInstruction').value.trim() !== instruction)
+      throw new Error('内容已修改，已保留当前输入。');
+    const saved = await api('/api/conversations/'+current,{method:'PATCH',
+      body:JSON.stringify({prompt:edited, caption_revision:captionRevision})});
     if (cid !== current) return;
+    if ($('prompt').value !== original) { await savePrompt(); return; }
+    if (original.trim()) window.mossStudio?.captureOriginalOnce(original);
+    $('prompt').value = saved.prompt;
     const visNote = visionUsedCount > 0 ? `（已识图 ${visionUsedCount} 张）` : (visionFallback ? '（⚠️ 识图已降级纯文本）' : '');
     const srcNote = webSourcesCount > 0 ? `（参考 ${webSourcesCount} 条联网结果）` : '';
     const extraNote = visNote + srcNote + (webUnavailable ? ' · 当前接口未启用联网' : '');
@@ -842,18 +825,8 @@ async function runExpand() {
     }
   } catch (error) {
     if (cid !== current) return;
-    if (story) {
-      setExpandStatus(error.name === 'AbortError' ? '已停止，原文保留' : error.message, error.name !== 'AbortError');
-    } else if (mode === 'edit') {
-      const stopped = error.name === 'AbortError';
-      setExpandStatus(stopped ? '已停止微调，保留当前内容。' : error.message || String(error), !stopped);
-    } else if (error.name === 'AbortError') {
-      setExpandStatus('已停止扩写，保留当前内容。');
-      if (!$('prompt').value.trim()) $('prompt').value = original;
-    } else {
-      if (cid === current) $('prompt').value = original;
-      setExpandStatus(error.message || String(error), true);
-    }
+    const stopped = error.name === 'AbortError';
+    setExpandStatus(stopped ? '已停止，保留当前内容。' : error.message || String(error), !stopped);
   } finally {
     busy = false;
     expandAbort = null;
@@ -889,6 +862,23 @@ async function poll() {
     $('cancel').disabled = true;
   } catch (error) { status('genStatus', `连接中断，正在重连：${error.message}`); setTimeout(poll, 5000); }
 }
+function syncSeedButton() {
+  const fixed = $('seed').valueAsNumber >= 0;
+  $('randomSeed').classList.toggle('fixed', fixed);
+  $('randomSeed').title = fixed ? '恢复随机种子 (-1)' : '已使用随机种子 (-1)';
+}
+let seedNoticeTimer;
+$('seed').addEventListener('input', syncSeedButton);
+$('randomSeed').onclick = () => {
+  $('seed').value = '-1';
+  $('seed').dispatchEvent(new Event('input', {bubbles: true}));
+  $('seed').dispatchEvent(new Event('change', {bubbles: true}));
+  const notice = $('randomSeed').querySelector('[role=status]');
+  notice.textContent = '已恢复随机种子';
+  clearTimeout(seedNoticeTimer);
+  seedNoticeTimer = setTimeout(() => { notice.textContent = ''; }, 1300);
+};
+syncSeedButton();
 $('generate').onclick = async () => {
   $('generate').disabled = true;
   try {
@@ -1023,6 +1013,7 @@ window.mossWorkspace = {
     await savePrompt();
     if (item.conversation_id) await load(item.conversation_id); else await create();
     for (const key of ['negative', 'width', 'height', 'seed', 'steps', 'cfg', 'shift', 'sampler', 'scheduler']) if (item.case[key] !== undefined && $(key)) $(key).value = item.case[key];
+    syncSeedButton();
     if (!item.case.layout) $('prompt').value = item.case.prompt_pure || item.case.base_prompt || item.case.prompt;
     window.mossStudio?.load(item.case.terms);
     window.mossLayout.load(item.case.layout);

@@ -8,6 +8,10 @@ services:
       NVIDIA_VISIBLE_DEVICES: all
       PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
       MOSS_DATA: /data
+      MOSS_ENGINE: "${MOSS_ENGINE:-auto}"
+      MOSS_REUSE: "${MOSS_REUSE:-1}"
+      MOSS_RETAIN_DIT: "${MOSS_RETAIN_DIT:-1}"
+      MOSS_INT8: "${MOSS_INT8:-kitchen}"
       MOSS_OUTPUT: /output
       MOSS_INPUT: /input
       MOSS_HOST: 0.0.0.0
