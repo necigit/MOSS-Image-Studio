@@ -68,6 +68,25 @@ async function run() {
         assert.ok(bounds.scroll <= bounds.width + 1, `${width} ${selector} horizontal overflow: ${JSON.stringify(bounds)}`);
       }
       await fits('header'); await fits('#workspaceMain');
+      // The live region must never occupy a second grid row or move the icon.
+      async function checkSeedAlignment() {
+        const [btn, icon, ratio, pixels] = await page.locator('.quick-size').evaluate(line =>
+          ['#randomSeed', '#randomSeed svg', '#aspectRatio', '#pixelBudget'].map(selector => {
+            const r = line.querySelector(selector).getBoundingClientRect();
+            return {x:r.x+r.width/2, y:r.y+r.height/2, width:r.width, height:r.height};
+          }));
+        assert.ok(Math.abs(icon.x-btn.x) <= 0.6 && Math.abs(icon.y-btn.y) <= 0.6);
+        assert.ok(Math.abs(btn.width-btn.height) <= 1);
+        for (const select of [ratio,pixels]) {
+          assert.ok(Math.abs(select.y-btn.y) <= 1 && Math.abs(select.height-btn.height) <= 1);
+        }
+      }
+      await checkSeedAlignment();
+      await page.locator('#randomSeed').click();
+      assert.equal(await page.locator('#seed').inputValue(), '-1');
+      await checkSeedAlignment();
+      await page.waitForFunction(() => !document.querySelector('#randomSeed [role=status]').textContent);
+      await checkSeedAlignment();
       await page.locator('#chip-dit').click();
       await page.waitForFunction(() => document.querySelector('#dialog').open);
       await fits('#dialog'); await fits('#ditPick');
