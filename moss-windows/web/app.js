@@ -36,7 +36,7 @@ async function refreshDit() {
   try {
     const h = await api('/api/health');
     const p = h.models?.dit?.path || '';
-    const short = p ? p.split('/').pop().replace(/\.safetensors$/i, '') : '–';
+    const short = p ? p.split(/[\\/]/).pop().replace(/\.safetensors$/i, '') : '–';
     const label = document.createElement('b');
     label.textContent = short.length > 22 ? short.slice(0, 19) + '…' : short;
     $('chip-dit').replaceChildren(document.createTextNode('DiT '), label);

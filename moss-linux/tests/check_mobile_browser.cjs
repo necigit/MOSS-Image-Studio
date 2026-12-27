@@ -26,6 +26,7 @@ async function run() {
     for (const width of [320, 360, 390, 430, 768, 1280]) {
       const page = await browser.newPage({viewport: {width, height: 850}, deviceScaleFactor: 1});
       page.on('pageerror', error => errors.push(error.message));
+      const modelFile = width % 3 === 0 ? 'D:\\local-models\\dit\\' + model : '/models/' + modelPath;
       await page.route('**/api/**', async route => {
         const request = route.request(), pathname = new URL(request.url()).pathname;
         const body = request.postDataJSON();
@@ -35,7 +36,7 @@ async function run() {
           return;
         }
         let result = {}, status = 200;
-        if (pathname === '/api/health') result = {ok: true, active: null, models: {dit: {path: '/models/' + modelPath}}, te: {running: false}};
+        if (pathname === '/api/health') result = {ok: true, active: null, models: {dit: {path: modelFile}}, te: {running: false}};
         else if (pathname === '/api/config') result = {base_url: 'https://api.deepseek.com/v1', model: 'deepseek-flash', models: {dit: modelPath}, has_api_key: true};
         else if (pathname === '/api/scan/dit') result = {default: modelPath, items: [{path: modelPath, name: model, size_mb: 5163}]};
         else if (pathname === '/api/lora') {
@@ -59,6 +60,9 @@ async function run() {
       await page.goto(process.env.MOSS_TEST_URL || `http://127.0.0.1:${server.address().port}/`);
       await page.waitForFunction(() => window.mossMedia && window.mossWorkspace?.current().id);
       await page.waitForFunction(() => document.querySelector('#chip-dit').title.includes('miaomiao'));
+      const chip = page.locator('#chip-dit');
+      assert.doesNotMatch(await chip.getAttribute('title'), /[\\/]/);
+      assert.doesNotMatch(await chip.textContent(), /[\\/]/);
       async function fits(selector) {
         const bounds = await page.locator(selector).evaluate(node => {
           const rect = node.getBoundingClientRect();
