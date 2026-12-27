@@ -19,6 +19,34 @@ class PipelineChecks(unittest.TestCase):
     def setUp(self):
         self.client = server.app.test_client()
 
+    def test_installation_checks_only_required_weights(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(server, 'MODELS', Path(root)):
+            settings = {'accel': False}
+            def check(expected):
+                health = self.client.get('/api/health').get_json()
+                self.assertEqual(health['missing'], expected)
+                self.assertEqual(health['ok'], not expected)
+                if expected:
+                    with self.assertRaisesRegex(ValueError, ', '.join(expected)):
+                        server.parameters({'prompt': 'A small sailboat.'})
+                else:
+                    case = server.parameters({'prompt': 'A small sailboat.'})
+                    self.assertEqual(bool(case.get('accel')), settings['accel'])
+
+            with patch.object(server, 'config', return_value=settings):
+                check(['dit', 'te', 'vae'])
+                for key in ('dit', 'te', 'vae'):
+                    path = Path(root) / key / 'model.safetensors'
+                    path.parent.mkdir()
+                    path.touch()
+                check([])
+                settings['accel'] = True
+                check(['accel_lora'])
+                folder = Path(root) / 'accel_lora'
+                folder.mkdir()
+                (folder / 'accelerator.safetensors').touch()
+                check([])
+
     def test_api_and_conversation_isolation(self):
         for url in ('/', '/static/app.js'):
             with self.client.get(url) as response:

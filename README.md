@@ -6,7 +6,7 @@
 
 这是一套给 [MOSS-Image](https://github.com/OpenMOSS/MOSS-Image) 用的本地生图工作台。电脑负责跑图，手机也能写提示词、排任务、翻画册。
 
-[Windows 安装](moss-windows/README.md) · [Linux 安装](moss-linux/README.md) · [使用说明](使用说明.md)
+[首次安装与升级](INSTALL.md) · [Windows 说明](moss-windows/README.md) · [Linux 说明](moss-linux/README.md) · [使用说明](使用说明.md)
 
 ![界面预览](docs/images/ui-preview.jpg)
 
@@ -64,7 +64,7 @@
 
 | 目录 | 适用平台 | 启动方式 | 文档 |
 | --- | --- | --- | --- |
-| [`moss-linux/`](moss-linux/) | Linux（Docker / 原生） | `docker compose up -d --build` 或 `./start.sh` | [moss-linux/README.md](moss-linux/README.md) |
+| [`moss-linux/`](moss-linux/) | Linux（Docker / 原生） | `docker compose up -d --build` 或 `bash start.sh` | [moss-linux/README.md](moss-linux/README.md) |
 | [`moss-windows/`](moss-windows/) | Windows（原生 Python，免 Docker） | `install_deps.bat` → `start.bat` / `start.ps1` | [moss-windows/README.md](moss-windows/README.md) |
 
 ## 常用功能
@@ -78,7 +78,7 @@
 
 ## 快速开始（Windows）
 
-1. 双击运行 `moss-windows/install_deps.bat`（自动创建 `.venv` 并安装 PyTorch CUDA 与依赖；RTX 50 系列可将 `cu124` 替换为 `cu128`）。
+1. 双击运行 `moss-windows/install_deps.bat`（默认安装 CUDA 12.4 版 PyTorch）。如需 CUDA 12.8，请按[手动安装步骤](INSTALL.md#windows)操作。
 2. 按 [moss-windows/models/README.md](moss-windows/models/README.md) 将自行获取的 DiT / TE / VAE 权重放入 `models\` 对应子目录。
 3. 双击 `start.bat`，浏览器访问 `http://127.0.0.1:8804`。已有英文提示词即可直接生图；要用扩写 / 改写，在「设置」里填写 DeepSeek / OpenAI 兼容 API 的地址、模型和 Key（仅保存在本地 `data\config.json`）。
 

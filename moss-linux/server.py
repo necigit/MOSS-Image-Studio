@@ -467,11 +467,19 @@ def index():
     return response
 
 
+def missing_models(paths, accel):
+    required = ('dit', 'te', 'vae')
+    if accel:
+        required += ('accel_lora',)
+    return [key for key in required if not paths.get(key, {}).get('exists')]
+
+
 @app.get('/api/health')
 def health():
     settings_snapshot = config()
     models = resolve(settings_snapshot)
-    return jsonify(ok=all(item['exists'] for item in models.values()), models=models, active=ACTIVE,
+    missing = missing_models(models, settings_snapshot.get('accel', False))
+    return jsonify(ok=not missing, missing=missing, models=models, active=ACTIVE,
                    engine_policy=moss_torch.mode(), engine_version=moss_torch.VERSION,
                    int8_preference=os.getenv('MOSS_INT8'),
                    shared_encode=os.getenv('MOSS_REUSE') == '1',
@@ -1960,9 +1968,7 @@ def parameters(body, work=None):
     settings_snapshot = config()
     accel = bool(settings_snapshot.get('accel', False))
     paths = resolve(settings_snapshot)
-    required = ('accel_lora',) if accel else ()
-    missing = [key for key, value in paths.items()
-               if not value['exists'] and (key in ('dit', 'te', 'vae') or key in required)]
+    missing = missing_models(paths, accel)
     if missing:
         raise ValueError('模型不完整（缺少 ' + ', '.join(missing) + '），请检查 /api/health')
     terms = knowledge.validate(body.get('terms', {}))
