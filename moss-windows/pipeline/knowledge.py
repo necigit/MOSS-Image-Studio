@@ -80,6 +80,12 @@ def series_suggest(query='', limit=12):
 _VERSION_PARENT = {'anby_demara_(silver_soldier)': 'anby_demara'}
 
 
+def _identity(record, key):
+    name = (record.get('trigger') or key).split(',')[0].strip().replace('_', ' ')
+    work = (record.get('copyright') or record.get('family') or '').replace('_', ' ').strip()
+    return {'text': name, 'work': work}
+
+
 def _character_cards(matches, catalog, query):
     q = query.strip().casefold()
     present = {item["key"] for item in matches}
@@ -145,6 +151,9 @@ def browse(kind, query='', gender='', page=1, series='', series_exact='', page_s
         card = {key:item.get(key) for key in fields}
         if item.get('versions'):
             card['versions'] = [{key:v.get(key) for key in fields} for v in item['versions']]
+        if kind == 'character':
+            for choice in [card, *card.get('versions', [])]:
+                choice['identity'] = _identity(index('character').get(choice['key'], choice), choice['key'])
         items.append(card)
     return {'items': items, 'page': page, 'pages': pages, 'total': total, 'page_size': size,
             'available': bool(index(kind))}
@@ -216,8 +225,8 @@ def describe(state, include_artists=True):
         details = []
         row = dict(kind=item['kind'], text=text, emphasis=emphasis(item['weight']))
         if item['kind'] == 'character':
-            work = (record.get('copyright') or record.get('family') or '').replace('_', ' ').strip()
-            row.update(work=work, number=f"{item['slot']:02d}")
+            row.update(_identity(record, item['key']), number=f"{item['slot']:02d}")
+            work = row['work']
             if work:
                 details.append(work)
             if state['full_tags']:
@@ -334,8 +343,11 @@ def labels(state):
         record = index(item['kind']).get(item['key'], {})
         trigger = str(record.get('trigger') or record.get('slug') or item['key'])
         name = str(record.get('name_zh') or trigger.split(',')[0].strip() or item['key'])
-        out.append({'kind': item['kind'], 'key': item['key'], 'name': name,
-                    'thumb': record.get('thumb') or None})
+        label = {'kind': item['kind'], 'key': item['key'], 'name': name,
+                 'thumb': record.get('thumb') or None}
+        if item['kind'] == 'character':
+            label['identity'] = _identity(record, item['key'])
+        out.append(label)
     return out
 
 

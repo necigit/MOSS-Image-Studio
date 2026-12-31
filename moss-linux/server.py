@@ -425,7 +425,7 @@ def llm(messages, json_output=False, *, web_search=False, token_limit=4096, usag
     if choice.get('message', {}).get('refusal') or choice.get('finish_reason') == 'content_filter':
         raise ValueError('上游未提供可用扩写，未保存；请调整描述或手动填写提示词')
     if strict and choice.get('finish_reason') != 'stop':
-        raise ValueError('导演扩写未完整返回')
+        raise ValueError('扩写未完整返回')
     value = choice['message']['content']
     if not value or not value.strip():
         raise ValueError('对话接口返回空内容')
@@ -738,6 +738,8 @@ def detail(cid):
     with LOCK:
         path, data = conversation(cid)
         if request.method == 'PATCH':
+            if 'story_revision' in request.json:
+                return jsonify(error='扩写模式已变更，请刷新页面'), 409
             if 'caption_revision' in request.json:
                 if request.json['caption_revision'] != data['revision']:
                     return jsonify(error='画册已更新，未覆盖当前内容'),409
@@ -745,13 +747,15 @@ def detail(cid):
                 if not caption or len(caption)>20000:
                     raise ValueError('画面提示词无效')
                 data['draft'] = {'caption':caption}
-            if 'story_revision' in request.json:
-                if request.json['story_revision'] != data['revision']:
-                    return jsonify(error='画册已更新，本次导演扩写未覆盖当前内容'),409
-                caption = str(request.json.get('prompt') or '').strip()
-                if not caption or len(caption)>20000:
-                    raise ValueError('画面提示词无效')
-                data['draft'] = {'caption':caption, 'story':data.get('prompt','')}
+            if 'local_revision' in request.json:
+                if request.json['local_revision'] != data['revision']:
+                    return jsonify(error='画册已更新，请重新打开画册后再替换'), 409
+                prompt = request.json.get('prompt')
+                if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 20000:
+                    raise ValueError('替换后须保留 1–20000 字的画面描述')
+                # Keep an expanded caption expanded, without promoting literal drafts.
+                if is_final_caption(data.get('prompt', ''), data):
+                    data['draft']['caption'] = prompt.strip()
             if 'terms' in request.json:
                 data['terms'] = knowledge.validate(request.json['terms'])
             if 'layout' in request.json:
@@ -1655,62 +1659,13 @@ def vision_asset_delete(name):
     return jsonify(ok=True, deleted=name, assets=_list_input_assets())
 
 
-def story_response(story, note, images, cfg, refs, scrub, web, requested, revision):
-    import story_compose
-    selected = scrub(refs)
-    rules=[captions_api.RULE, prompts.FIDELITY, _AFFIRMATIVE_ONLY_RULE, _VISUAL_BRIEF, pose_rules(story, note), _NEW_CAPTION_BUDGET]
-    if any(r['kind'] == 'character' for r in selected):
-        rules.append(_CAST_RULE)
-    def chat(system, user, stage):
-        messages=[dict(role='system',content=system),dict(role='user',content=user)]
-        return llm(messages, stage=='plan', provider=cfg, token_limit={'vision':512,'plan':896,'caption':3584}[stage],
-                   temperature=0.62 if stage=='caption' else 0.1, strict=True)
-    def search(query):
-        base,key=api_credentials(cfg)
-        try:
-            response=requests.post(base+'/tools/search', headers={'Authorization':'Bearer '+key},
-                                   json=dict(query=query,count=4,need_content=False),
-                                   timeout=(8,30),allow_redirects=False)
-            if response.status_code != 200:
-                raise RuntimeError('检索失败')
-            hits=response.json()['results']
-            if isinstance(hits,list):
-                return hits
-        except (requests.RequestException,ValueError,KeyError,TypeError):
-            pass
-        raise RuntimeError('检索失败')
-    def parse_story(raw):
-        source = '\n'.join([story, note, json.dumps(selected, ensure_ascii=False)])
-        result = checked_captions({'caption': _extract_custom_prompt(raw)[0]}, source,
-                                  required=captions_api.required_text(story, note),
-                                  cfg=cfg, vision=bool(images), search=web)
-        return result['caption'], ''
-    def events():
-        try:
-            for event in story_compose.compose(story,note,selected,images,
-                    scrub(str(cfg.get('custom_thinking_prompt') or DEFAULT_CUSTOM_THINKING)),
-                    scrub(str(cfg.get('break_prompt') or '')),rules,chat,parse_story,
-                    search if web else None):
-                if event.get('done'):
-                    event['prompt'] = knowledge.keep_identities(event['prompt'], refs)
-                    event.update(story_revision=revision,web_unavailable=requested and not web)
-                yield 'data: '+json.dumps(event,ensure_ascii=False)+'\n\n'
-        except Exception as exc:
-            msg = str(exc) if type(exc) is ValueError else '导演扩写未完成，请检查接口或稍后重试'
-            yield 'data: '+json.dumps(dict(error=msg),ensure_ascii=False)+'\n\n'
-    return Response(stream_with_context(events()),mimetype='text/event-stream',
-                    headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})
-
-
-
-
 @app.post('/api/expand_stream')
 def expand_stream():
     body = request.get_json() or {}
     cid = body.get('conversation_id')
     mode = str(body.get('mode') or 'custom').strip().lower()
-    if mode not in ('custom', 'edit', 'story'):
-        mode = 'custom'
+    if mode not in ('custom', 'edit'):
+        return jsonify(error='扩写模式已变更，请刷新页面'), 400
     draft = str(body.get('draft', '') or '').strip()
     instruction = str(body.get('instruction', '') or '').strip()
     vision_enabled = bool(body.get('vision_enabled', True))
@@ -1738,8 +1693,6 @@ def expand_stream():
     safe_terms, scrub = upstream_prompt_scope(terms)
     refs = knowledge.describe(safe_terms)
     names = character_numbers(refs)
-    if mode == 'story' and (not 1 <= len(draft) <= 2000 or len(instruction) > 1000):
-        raise ValueError('请在上方输入 1–2000 字画面描述，补充要求最多 1000 字')
 
     def clean(text):
         if re.search(r'@\d{3,}', text):
@@ -1749,14 +1702,10 @@ def expand_stream():
     draft, instruction = clean(draft), clean(instruction)
     for img in ref_images:
         img['note'] = clean(img.get('note', ''))
-    if mode == 'story' and not draft:
-        raise ValueError('请输入有效的画面描述')
     bp = str(cfg.get('break_prompt', '') or '').strip()
     custom_thinking = str(cfg.get('custom_thinking_prompt', '') or '').strip()
     web_search = bool(body.get('web_search', False)) and urlsplit(base).hostname == 'api.deepseek.com'
-    if mode == 'story':
-        return story_response(draft, instruction, ref_images, cfg, refs, scrub,
-                              web_search and urlsplit(base).scheme == 'https', bool(body.get('web_search')), revision)
+
     def build_messages(images):
         return _stream_expand_messages(
             mode,

@@ -485,20 +485,17 @@
     snapshot, flush, loadKB, cast,
     leaveKB: () => { version++; clearTimeout(searchTimer); element('kbList').replaceChildren(); },
     load: value => { clearTimeout(saveTimer); state = {enabled: true, include_work: true, full_tags: false, ...value, items:(value?.items||[]).map(i=>({...i}))}; original = null; element('originalPromptBox').hidden = true; element('termsPreview').textContent = ''; renderCart(); updateCounts(); },
-    captureOriginal: () => { original = element('prompt').value; element('originalPromptText').textContent = original; element('originalPromptBox').hidden = false; },
+    applyTerms: value => {
+      state = JSON.parse(JSON.stringify(value));
+      element('termsPreview').textContent = '';
+      renderCart(); updateCounts();
+    },
     captureOriginalOnce: value => {
       if (original !== null) return;
       original = value;
       element('originalPromptText').textContent = value;
       element('originalPromptBox').hidden = false;
     },
-    restoreOriginalCache: value => {
-      if (original === null) {
-        original = value;
-        element('originalPromptText').textContent = value;
-        element('originalPromptBox').hidden = false;
-      }
-    }
   };
   renderCart();
 })();

@@ -104,24 +104,6 @@
   color: #db4560;
 }
 
-.custom-thought-box {
-  margin-top: 8px;
-}
-.custom-thought-box summary {
-  font-size: 12px;
-  color: var(--muted);
-}
-#customThoughtText {
-  margin: 8px 0 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 220px;
-  overflow-y: auto;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--muted);
-}
-
 .prompt-history {
   display: flex;
   flex-wrap: wrap;
@@ -688,7 +670,7 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
 .controls .row>*{min-width:0}
 .controls input:not([type=checkbox]),.controls select{width:100%;padding:9px 6px}
 .controls label{font-weight:500}
-.controls details,details.vision-bar,.mode-pills,.web-search-pill,.vision-switch,.vision-slot,.vision-slot.empty,.vision-slot.filled,.vision-asset-card,.custom-thought-box{background:var(--input-bg);color:var(--text);border:1px solid var(--line);border-radius:12px}
+.controls details,details.vision-bar,.mode-pills,.web-search-pill,.vision-switch,.vision-slot,.vision-slot.empty,.vision-slot.filled,.vision-asset-card{background:var(--input-bg);color:var(--text);border:1px solid var(--line);border-radius:12px}
 .controls details{padding:10px;margin:12px 0}
 .controls summary{cursor:pointer}
 #generate{flex:3;background:linear-gradient(#bbed60,#79d031 46%,#42ae12 51%,#86d935)!important;color:#103c06!important;text-shadow:0 1px #ffffffa8;border-color:#539f23!important;min-height:48px;font-weight:700;font-size:16px}
@@ -1123,3 +1105,31 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
  .expand-toolbar:has(#expandModes){column-gap:4px;grid-template-columns:minmax(0,1fr) auto}
  .expand-toolbar .web-search-pill{padding-inline:2px;font-size:12px;gap:2px}
 }
+
+/* Local changes use a separate dialog to keep Enter outside the paid toolbar. */
+#replaceDialog {
+ width:min(94vw,512px);max-height:92dvh;overflow:auto;box-sizing:border-box;
+ background:var(--bg2);color:var(--ink);border:1px solid var(--line);
+ border-radius:18px;padding:clamp(12px,3.5vw,20px);font-size:14px
+}
+#replaceDialog::backdrop{background:#001a3099}
+#replaceDialog :is(header,footer,.replace-tabs,.replace-options){display:flex;align-items:center;gap:9px}
+#replaceDialog header strong{font-size:17px}
+#replaceDialog small,#replaceNotice{color:var(--muted);line-height:1.55}
+#replaceClose{margin-left:auto}
+#replaceDialog :is(button,select,input:not([type=checkbox])){min-height:39px;font-size:14px;margin:0;min-width:0}
+#replaceDialog :is(select,input:not([type=checkbox])){display:block;box-sizing:border-box;width:100%;margin:4px 0 11px;padding:8px}
+#replaceDialog .replace-tabs{margin:12px 0;gap:5px}
+#replaceDialog button[aria-pressed=true]{background:var(--grad)!important;color:white!important}
+#replaceDialog #personMatches button[aria-pressed=true]{background:#00678c!important;color:white!important}
+.replace-tabs button,#doReplace{flex:1}
+#replaceDialog .replace-options{gap:18px;flex-wrap:wrap}
+.replace-options label{display:flex;align-items:center;gap:5px;min-height:32px}
+#replaceDialog #personMatches{display:grid;grid-template-columns:minmax(0,1fr);max-height:min(24dvh,192px);overflow:auto;gap:4px;margin-bottom:7px}
+#personMatches button{text-align:left;overflow-wrap:anywhere;padding:7px 10px}
+#replacePreview{max-height:20dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--input-bg);border:1px solid var(--line);border-radius:10px;line-height:1.6;margin-top:9px;padding:10px}
+#replacePreview mark{background:#ccf594;color:#123e2a;border-radius:3px}
+#replaceNotice{font-size:13px;margin:9px 0;min-height:20px}
+#replaceNotice.is-error{color:#da5162}
+#replaceDialog footer button{min-height:43px}
+@media(max-width:540px){#replaceDialog :is(input:not([type=checkbox]),select){font-size:16px}#replaceDialog header{gap:6px}}

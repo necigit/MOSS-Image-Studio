@@ -81,7 +81,6 @@ applyTheme(localStorage.getItem('moss-theme') || 'light');
 if ($('btnTheme')) $('btnTheme').onclick = () => applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
 
 const EXPAND_MODE_META = {
-  story: {runBtn:'导演扩写', placeholder:'补充要求（可选），如侧逆光、近景'},
   custom: {
     runBtn: '🧭 定向扩写',
     placeholder: '补充方向（可选），回车执行',
@@ -100,12 +99,9 @@ function setExpandStatus(message, isError = false) {
   }
 }
 
-const defaultPromptHint = $('prompt').placeholder;
 function syncExpandModeUI(focusInput = false) {
-  $('prompt').placeholder = expandMode === 'story'
-    ? '写一句画面构想或背景故事，让导演安排构图、光影和动作…' : defaultPromptHint;
   const meta = EXPAND_MODE_META[expandMode] || EXPAND_MODE_META.custom;
-  document.querySelectorAll('#expandModes .mode-pill').forEach(b => {
+  document.querySelectorAll('#expandModes [data-mode]').forEach(b => {
     const active = b.dataset.mode === expandMode;
     b.classList.toggle('active', active);
     b.setAttribute('aria-pressed', String(active));
@@ -118,7 +114,7 @@ function syncExpandModeUI(focusInput = false) {
   }
 }
 
-document.querySelectorAll('#expandModes .mode-pill').forEach(btn => {
+document.querySelectorAll('#expandModes [data-mode]').forEach(btn => {
   btn.onclick = () => {
     expandMode = btn.dataset.mode || 'custom';
     syncExpandModeUI(true);
@@ -199,6 +195,10 @@ async function load(id) {
   await window.mossStudio?.flush();
   const data = await api(`/api/conversations/${id}`);
   cid = id;
+  promptHistory.length = 0;
+  $('promptHistory').replaceChildren();
+  $('promptHistory').hidden = true;
+  window.mossReplace?.reset();
   currentTitle = data.title;
   if(data.temporary)localStorage.removeItem('moss-conversation');
   else localStorage.setItem('moss-conversation', id);
@@ -206,7 +206,7 @@ async function load(id) {
   window.mossLayout.load(data.layout);
   window.mossStudio?.load(data.terms);
   if (data.draft?.story && data.prompt === data.draft.caption)
-    window.mossStudio?.restoreOriginalCache(data.draft.story);
+    window.mossStudio?.captureOriginalOnce(data.draft.story);
   result = null; $('preview').hidden = true; $('preview').removeAttribute('src'); $('resultActions').hidden = true;
   await list();
 }
@@ -654,16 +654,9 @@ if ($('visionSlots')) {
 async function runExpand() {
   if (busy) return;
   const mode = expandMode;
-  const story = mode === 'story';
   let captionRevision = null;
-  let storyResult = null;
   const draft = $('prompt').value.trim();
   const instruction = $('expandInstruction')?.value.trim() || '';
-  if (story && (!draft || [...draft].length>2000)) {
-    setExpandStatus('请在上方输入 1–2000 字画面描述', true);
-    $('prompt').focus();
-    return;
-  }
   const useVision = Boolean($('visionEnabled') ? $('visionEnabled').checked : visionEnabled);
   const refImages = useVision
     ? visionSlots.filter(Boolean).map(item => (
@@ -688,16 +681,12 @@ async function runExpand() {
     return;
   }
   busy = true;
+  $('localReplace').disabled = true;
   expandAbort = new AbortController();
   if ($('runExpand')) $('runExpand').disabled = true;
   if ($('stopExpand')) $('stopExpand').hidden = false;
-  const modeLabel = story ? '画面导演' : mode === 'edit' ? '指令微调' : '自定义方向推演';
+  const modeLabel = mode === 'edit' ? '指令微调' : '自定义方向推演';
   setExpandStatus(refImages.length ? `👁 正在识图（${refImages.length} 张）并${modeLabel}…` : `${modeLabel}中…`);
-  if ($('customThoughtBox')) {
-    $('customThoughtBox').hidden = true;
-    $('customThoughtBox').open = false;
-  }
-  if ($('customThoughtText')) $('customThoughtText').textContent = '';
   const current = cid;
   const original = $('prompt').value;
   try {
@@ -745,19 +734,12 @@ async function runExpand() {
       let payload = null;
       try { payload = JSON.parse(line.slice(5).trim()); } catch { return; }
       if (payload.error) throw new Error(payload.error);
-      if (story) {
-        if (payload.message && current === cid) setExpandStatus(payload.message);
-        if (payload.done) storyResult = payload;
-        return;
-      }
       if (payload.stage === 'fallback') {
         visionFallback = true;
         setExpandStatus('⚠️ ' + (payload.message || '识图已降级纯文本扩写'));
       } else if (payload.stage === 'searching') {
         const qTxt = payload.queries && payload.queries.length ? `: ${payload.queries.join(' / ')}` : '';
         setExpandStatus(`🌐 联网检索中${qTxt}…`);
-      } else if (payload.stage === 'thinking') {
-        setExpandStatus(`整理构图要点…`);
       } else if (payload.stage === 'writing') {
         setExpandStatus('正在扩写…');
       } else if (payload.stage === 'checking') {
@@ -785,22 +767,6 @@ async function runExpand() {
       for (const part of parts) handleSsePart(part);
     }
     if (cid !== current) return;
-    if (story) {
-      if (!storyResult?.prompt || expandAbort.signal.aborted) throw new Error('导演扩写未完整返回，已保留原文');
-      if ($('prompt').value !== original || $('expandInstruction').value.trim() !== instruction)
-        throw new Error('内容已修改，已保留当前输入');
-      const {prompt,story_revision,thought,route,warnings,vision_count,web_sources,web_unavailable} = storyResult;
-      const saved = await api('/api/conversations/'+current,{method:'PATCH',body:JSON.stringify({prompt,story_revision})});
-      if (current !== cid) return;
-      if ($('prompt').value !== original) {await savePrompt(); return;}
-      window.mossStudio?.captureOriginal();
-      $('prompt').value = saved.prompt;
-      $('customThoughtText').textContent = thought;
-      $('customThoughtBox').hidden = false;
-      setExpandStatus(['导演扩写完成'+(route==='事后空景'?' · 空景':''),vision_count && '识图 '+vision_count+' 张',web_sources.length && '参考 '+web_sources.length+' 条',
-                       web_unavailable && '当前接口未启用联网',...warnings].filter(Boolean).join(' · '));
-      return;
-    }
     if (!edited.trim() || expandAbort.signal.aborted || captionRevision == null)
       throw new Error('扩写未完整返回，已保留原文。');
     if ($('prompt').value !== original || $('expandInstruction').value.trim() !== instruction)
@@ -829,6 +795,7 @@ async function runExpand() {
     setExpandStatus(stopped ? '已停止，保留当前内容。' : error.message || String(error), !stopped);
   } finally {
     busy = false;
+    $('localReplace').disabled = false;
     expandAbort = null;
     if ($('runExpand')) $('runExpand').disabled = false;
     if ($('stopExpand')) $('stopExpand').hidden = true;
