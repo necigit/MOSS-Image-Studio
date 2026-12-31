@@ -164,6 +164,19 @@
       show(a,init);
     }catch(e){if(token===serial){report(e);again(()=>refresh(id,init));}}
   }
+  const engine=$('albumEngine');
+  function batchEngine() {
+    if(engine.value!=='follow')return engine.value;
+    if(!window.mossTE)return null;
+    return window.mossTE.enabled()?'te':'api';
+  }
+  function engineInfo() {
+    const value=batchEngine(), follow=engine.value==='follow';
+    $('albumEngineInfo').textContent='主题抽卡（测试中） · '+(follow?'跟随主页 · ':'')+(!value?'请选择扩写方式':value==='te'
+      ?'离线 TE · 本地规划和扩写，沿用附加微调。'
+      :'在线 API · 预览和扩写会调用接口，可能计费。');
+  }
+  engine.onchange=engineInfo;
   function show(a,init=false) {
     if(mode!=='detail')return;
     current=a;$('albumDetail').hidden=false;
@@ -189,12 +202,14 @@
       linkBar('batchLinks',held?a.settings.terms:null);
     }
     if(init){
+      engine.value='follow';
       $('albumPixels').value=a.pixels;$('albumRatio').value=a.ratio;
       if(b)$('albumAmount').value=b.count;
     }
+    engineInfo();
     $('albumProgress').hidden=!b;
     if(b) {
-      $('albumState').textContent=b.done+'/'+b.count+' · '+b.message+(b.failed?' · '+b.failed+' 张失败':'');
+      $('albumState').textContent=(b.engine==='te'?'离线 TE':'在线 API')+' · '+b.done+'/'+b.count+' · '+b.message+(b.failed?' · '+b.failed+' 张失败':'');
       $('albumMeter').max=b.count;$('albumMeter').value=b.done+b.failed;
       $('albumPause').hidden=!active;
       $('albumResume').hidden=!held||active;
@@ -202,7 +217,7 @@
       $('albumCancel').hidden=!held;
       $('albumRetry').hidden=!b.failed||held||b.status!=='finished';
       const u=b.usage, hit=u.prompt_cache_hit_tokens, miss=u.prompt_cache_miss_tokens;
-      $('albumUsage').textContent=(u.calls||0)+' 次请求'+(hit+miss>0?' · 输入缓存命中 '+Math.round(100*hit/(hit+miss))+'%':'');
+      $('albumUsage').textContent=b.engine==='te'?'本地 '+(u.local_calls||0)+' 次 · 复用 '+(u.reuse||0)+' 次':(u.calls||0)+' 次请求'+(hit+miss>0?' · 输入缓存命中 '+Math.round(100*hit/(hit+miss))+'%':'');
       const list=$('albumShots');list.replaceChildren();
       if(b.note)list.append(node('li','本轮要求 · '+b.note,'batch-note'));
       for(const r of b.rows)list.append(node('li',r.ratio+' · '+r.idea+' · '+({pending:r.encoded?'已编码':'待处理',encoding:'TE 编码',rendering:'DiT 渲染',complete:'已完成',failed:r.error||'失败'})[r.status]));
@@ -274,7 +289,9 @@
     for(const [slot,key] of noteLinks)if(!window.mossStudio.cast().some(p=>p.active&&p.slot===slot&&p.key===key))
       return report(new Error('本轮要求中的人物已变更，请删除旧编号后重新选择'));
     if(changedCast(current))return report(new Error('人物编号已变更，请打开主题条件核对并保存'));
-    act(op,{...options(current),settings:linkedSettings(current.settings),note:$('albumNote').value,count,pixels:$('albumPixels').value,ratio:$('albumRatio').value});
+    const selected=batchEngine();
+    if(!selected)return report(new Error('扩写开关尚未加载，请手动选择本批扩写方式'));
+    act(op,{...options(current),engine:selected,settings:linkedSettings(current.settings),note:$('albumNote').value,count,pixels:$('albumPixels').value,ratio:$('albumRatio').value});
   }
   function settings() {
     const result={terms:window.mossStudio.snapshot(),slg:$('slg').checked};

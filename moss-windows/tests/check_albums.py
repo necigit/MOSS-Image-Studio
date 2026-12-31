@@ -23,7 +23,7 @@ class Albums(unittest.TestCase):
         self.fail = False
         self.phases=[]
 
-        self.cfg = dict(model='deepseek-flash',base_url='https://example.com',api_key='secret-never-store')
+        self.cfg = dict(model='deepseek-flash',base_url='https://example.com',api_key=os.urandom(12).hex())
         self.models = {k:dict(path=k,exists=True) for k in ('dit','vae','te')}
         self.models['te']['path']=str(ROOT/'server.py')
         self.client = s.app.test_client()
@@ -54,7 +54,7 @@ class Albums(unittest.TestCase):
                         'usage':{'prompt_cache_hit_tokens':100,'prompt_cache_miss_tokens':50}}
         return Reply()
 
-    def run_worker(self,job,action,path,cond,output):
+    def run_worker(self,job,action,path,cond,output,warm=None):
         self.phases.append(action)
         if action=='encode':
             cond.write_bytes(b'encoded')
@@ -131,6 +131,71 @@ class Albums(unittest.TestCase):
     def fail_wait(self):
         raise AssertionError('queue timeout')
 
+    def test_local_single(self):
+        import te_lab
+        self.cfg.update(break_prompt='warm rim light')
+        body = dict(id='1'*32, text='A tram.', focus='Change blue to green.')
+        result = dict(stage='expanded', result=dict(prompt='A green tram.', warnings=[]))
+        with patch.object(s.te_lab_busy.resident, 'start'), patch.object(te_lab, 'exchange', return_value=result) as call:
+            try:
+                for mode in ('custom', 'edit'):
+                    response = self.client.post('/api/te-lab/expand', json=dict(body, mode=mode))
+                    self.assertEqual(response.status_code, 200, response.json)
+                    payload = call.call_args.args[1]
+                    self.assertEqual(payload['rule'].count('warm rim light'), 1)
+                    self.assertNotIn(self.cfg['api_key'], str(payload))
+                self.assertEqual(self.client.post('/api/te-lab/expand', json=dict(body, rule='override')).status_code, 400)
+                self.assertEqual(call.call_count, 2)
+                self.assertFalse(self.calls)
+            finally:
+                s.te_lab_busy.stop()
+        self.assertFalse(te_lab.check_result('A tram. The label reads 冰红茶.', [], True))
+        self.assertTrue(te_lab.check_result('A 红色 tram.', [], True))
+        self.assertTrue(te_lab.check_result('A tram.', ['冰红茶'], True))
+        case = s.parameters(dict(prompt='A tram.', expand_engine='te'))
+        self.assertEqual(case['prompt'], 'A tram., warm rim light')
+
+    def test_local_plan_freeze_and_phases(self):
+        self.cfg.update(api_key='', break_prompt='warm rim light')
+        self.theme.update(engine='te')
+        plans, captions = [], []
+
+        def local(path, payload):
+            self.assertTrue(s.GPU.locked())
+            self.assertEqual(payload['rule'].count('warm rim light'), 1)
+            if payload['planning']:
+                start = 5 * len(plans)
+                plans.append(payload)
+                value = '\n'.join(f'3:4|Beach view {start + i}' for i in range(5))
+            else:
+                captions.append(payload)
+                value = f'Two friends walk along the coast, view {len(captions)}.'
+            return dict(prompt=value, tokens=10, te_reused=True)
+
+        with patch.object(s, 'album_local_call', side_effect=local):
+            self.action('plan', 20)
+            batch = self.done()['batch']
+            self.assertEqual((batch['engine'], batch['status'],len(plans)), ('te', 'ready', 4))
+            self.assertFalse(self.phases or captions)
+            self.cfg.update(break_prompt='changed after preview')
+            self.theme.update(engine='api')
+            self.action('resume')
+            result = self.done()
+        self.assertEqual(result['count'], 20, result['batch']['message'])
+        self.assertEqual(result['batch']['usage']['local_calls'], 24)
+        self.assertFalse(self.calls)
+        self.assertTrue(all(c['prompt'].endswith(', warm rim light') for c in self.cases))
+        self.assertEqual(self.phases, ['encode']*20 + ['render']*20)
+        self.assertFalse(s.GPU.locked() or s.te_lab_busy())
+
+    def test_local_failure_pauses_without_online_fallback(self):
+        self.theme.update(engine='te')
+        with patch.object(s, 'album_local_call', return_value={'error':'local timeout'}):
+            self.action('start')
+            batch = self.done()['batch']
+        self.assertEqual((batch['status'],batch['message']), ('paused','local timeout'))
+        self.assertFalse(self.calls or self.phases or s.GPU.locked())
+
     def test_plan_freeze_reuse_and_cache(self):
         self.action('plan',20)
         preview=self.done()
@@ -155,7 +220,7 @@ class Albums(unittest.TestCase):
             self.assertNotIn('changed',c['prompt'])
             self.assertNotIn(s.topic_albums.MARKER,c['prompt'])
             self.assertLessEqual(c['width']*c['height'],2097152)
-        self.assertNotIn('secret-never-store',(s.ALBUMS.folder/(self.aid+'.json')).read_text())
+        self.assertNotIn(self.cfg['api_key'],(s.ALBUMS.folder/(self.aid+'.json')).read_text())
         self.action('start',1)
         self.done()
         self.assertEqual(len(json.loads(self.calls[-2][-1]['content'])['recent']),20)
@@ -208,7 +273,7 @@ class Albums(unittest.TestCase):
         self.action('plan',1)
         self.done()
         obj=s.ALBUMS.load(self.aid)
-        obj['batch']['status']='rendering'
+        obj['batch'].update(status='rendering',preview=False)
         obj['batch']['rows'][0].update(status='rendering',job='a'*32)
         s.ALBUMS.save(obj)
         self.assertEqual(self.done()['batch']['status'],'paused')

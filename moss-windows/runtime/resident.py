@@ -74,6 +74,14 @@ class ResidentEncoder(_Resident):
 class ResidentRenderer(_Resident):
     action = 'serve-render'
 
+    def adopt(self, worker):
+        # Handoff occurs under LOCK, after the expansion worker has cleared its TE.
+        if worker is self or not isinstance(worker, ResidentRenderer) or worker.backend != 'torch':
+            raise ValueError('Expected an independent Torch renderer')
+        self.stop()
+        self.process, worker.process = worker.process, None
+        self.backend, worker.backend = worker.backend, None
+
     def encode_once(self, case, output):
         if self.backend != 'torch':
             raise ValueError('Shared encoding requires MOSS Torch')

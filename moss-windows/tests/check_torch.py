@@ -114,7 +114,7 @@ class Integration(unittest.TestCase):
 
     def test_temporary_files_cleaned(self):
         cond = server.SYS / 'prefill' / 'condition.pt'
-        def fail(job,action,path,current,out):
+        def fail(job,action,path,current,out,warm=None):
             current.write_bytes(b'incomplete')
             raise ValueError('cancel')
         with patch.object(server,'run_worker',side_effect=fail), self.assertRaises(ValueError):

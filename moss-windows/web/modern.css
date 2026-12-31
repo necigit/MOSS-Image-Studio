@@ -1062,10 +1062,12 @@ dialog,.mediaPage,.kb-panel,.cart-panel{background:var(--card);color:var(--text)
  #albumShelf{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
  #galleryPage .album-bar,#albumFilters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
  #galleryPage .album-bar button,#albumFilters button{width:100%;padding:6px 1px;font-size:13px}
- #albumBatch .album-row{display:grid;grid-template-columns:1fr 1.2fr 1.25fr;gap:6px}
+ #albumBatch .album-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
  #albumBatch .album-row>*{min-width:0;padding:5px 1px;font-size:13px}
  #albumBatch #albumAmount{width:47px;padding:6px 2px}
- #albumPlan{grid-column:1/3;width:100%}
+ #albumBatch .album-row>:is(button,select){width:100%;height:38px}
+ #albumBatch .album-row label{display:flex;align-items:center;justify-content:center;gap:2px}
+ #albumBatch .album-row #albumEngine{font-size:12px}
  #albumHub input,#themeEditor textarea,#themeEditor input{font-size:16px}
  #albumForm,#albumCollect,#albumBatch,#albumProgress{padding:10px}
  #albumPictures.galleryGrid{grid-template-columns:repeat(2,minmax(0,1fr))}

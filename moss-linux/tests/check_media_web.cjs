@@ -44,7 +44,11 @@ window.fetch = async (url, options = {}) => {
   }
   return {ok: true, text: async () => JSON.stringify(result), json: async () => result};
 };
-for (const script of document.querySelectorAll('script[src]')) window.eval(fs.readFileSync(path.join(root, 'web', path.basename(new URL(script.src).pathname)), 'utf8'));
+// External scripts share one global lexical environment in a browser.
+for (const script of document.querySelectorAll('script[src]')) {
+  const filename = path.join(root, 'web', path.basename(new URL(script.src).pathname));
+  require('node:vm').runInContext(fs.readFileSync(filename, 'utf8'), dom.getInternalVMContext(), {filename});
+}
 const settle = async () => { for (let index = 0; index < 5; index++) await new Promise(resolve => setImmediate(resolve)); };
 (async () => {
   await settle();

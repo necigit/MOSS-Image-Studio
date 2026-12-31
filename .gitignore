@@ -15,6 +15,21 @@ output/
 *.pem
 *.key
 
+# Keep local weights and conditioning caches outside source control.
+*.safetensors
+*.safetensors.index.json
+*.ckpt
+*.gguf
+*.pt
+*.pth
+*.onnx
+*.sft
+*.bin
+*.npz
+*.npy
+*.tensors
+*.pkl
+
 # Publish model documentation and the bundled library only.
 **/models/**/*
 !**/models/**/

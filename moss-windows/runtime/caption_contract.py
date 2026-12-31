@@ -13,7 +13,7 @@ _QUOTE = re.compile(r'“([^”]+)”|「([^」]+)」|『([^』]+)』|"([^"]+)"|
 _CUE = re.compile(
     r'(?:写着|写有|写上|印着|印有|刻着|刻有|标着|标有|绣着|题字|字样|文字|文案|标题|标语|口号|'
     r'招牌|牌匾|标签|字幕|台词|对白|屏幕显示|显示文字|署名|落款|海报上写|上写|写成|改为|换成|改成|'
-    r'\b(?:reads?|says?|lettering|text|inscription|words?|sign|label|headline|title|printed|'
+    r'\b(?:reads?|says?|lettering|text|inscription|words?|sign|label(?:led|ed)?|headline|title|printed|'
     r'inscribed|marked|bearing|bears?|engraved|embroidered|spells?|caption|slogan|logo|written|displays?)\b)', re.I)
 _STRONG = re.compile(
     r'(?:写着|印着|写有|印有|刻着|绣着|标有|写上|题字|主标题|副标题|文字|文案|标语|字样|字幕|'
@@ -72,8 +72,10 @@ def required_text(draft, instruction=''):
 def _english(text):
     if _BAD.search(text) or chr(96)*3 in text or not re.search('[a-zA-Z]', text):
         raise ValueError('不是有效画面描述')
-    if any(c.isalpha() and 'LATIN' not in unicodedata.name(c,'') for c in text):
-        raise ValueError('正文夹杂非英文内容')
+    # Later sentences may contain product names or lettering, even without quotes.
+    first = re.split(r'[。！？!?\r\n]|\.(?!\d)', text, maxsplit=1)[0]
+    if any(unicodedata.name(c, '').startswith(('CJK UNIFIED IDEOGRAPH', 'CJK COMPATIBILITY IDEOGRAPH')) for c in first):
+        raise ValueError('首句含中文叙述')
     words = re.findall(r'[a-zA-Z]+', text)
     if len(words) >= 16 and not _ENGLISH.search(text):
         raise ValueError('正文可能为标签串或其他语言')

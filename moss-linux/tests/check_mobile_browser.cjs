@@ -44,10 +44,11 @@ async function run() {
           result = {items, previews: Object.fromEntries(items.map(name => [name, '/api/lora/thumbnail?name=' + encodeURIComponent(name)]))};
         }
         else if (pathname === '/api/sysres') result = {ram_used_gb: 18.2, vram_alloc_gb: 5.12};
+        else if (pathname === '/api/te-lab/expand') result = {prompt: 'A bright tram.', warnings: [], seconds: 1};
         else if (pathname === '/api/conversations') {
           if (request.method() === 'POST') {
             if (failCreate) { status = 500; result = {error: '模拟新建失败：' + '非常长的错误信息'.repeat(24)}; }
-            else { const id = (++counter).toString(16).padStart(32, '0'); result = {id, title: '新画作', prompt: '', messages: []}; conversations.set(id, result); }
+            else { const id = (++counter).toString(16).padStart(32, '0'); result = {id, title: '新画作', revision: 0, prompt: '', messages: []}; conversations.set(id, result); }
           } else result = {items: [...conversations.values()]};
         } else if (pathname.startsWith('/api/conversations/')) {
           const id = pathname.split('/').at(-1);
@@ -71,7 +72,20 @@ async function run() {
         assert.ok(bounds.left >= -1 && bounds.right <= width + 1, `${width} ${selector} outside viewport: ${JSON.stringify(bounds)}`);
         assert.ok(bounds.scroll <= bounds.width + 1, `${width} ${selector} horizontal overflow: ${JSON.stringify(bounds)}`);
       }
-      await fits('header'); await fits('#workspaceMain');
+      await fits('header.topbar'); await fits('#workspaceMain');
+      await page.locator('#teSwitch').click();
+      assert.equal(await page.locator('#teSwitch').getAttribute('aria-checked'), 'true');
+      assert.ok(await page.locator('#teLength').isVisible());
+      assert.ok(!await page.locator('#expandVisionBar').isVisible());
+      await page.locator('#prompt').fill('一辆电车');
+      const before = calls.length;
+      await page.locator('#runExpand').click();
+      await page.waitForFunction(() => document.querySelector('#prompt').value === 'A bright tram.', null, {timeout: 5000});
+      assert.equal(calls.slice(before).filter(c => c.pathname === '/api/te-lab/expand').length, 1);
+      assert.ok(!calls.slice(before).some(c => c.pathname === '/api/expand_stream'));
+      for (const selector of ['.compose .gen-head', '#plainTools', '#teInfo']) await fits(selector);
+      await page.locator('#teSwitch').click();
+      assert.equal(await page.locator('#teSwitch').getAttribute('aria-checked'), 'false');
       // The live region must never occupy a second grid row or move the icon.
       async function checkSeedAlignment() {
         const [btn, icon, ratio, pixels] = await page.locator('.quick-size').evaluate(line =>

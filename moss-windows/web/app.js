@@ -199,6 +199,7 @@ async function load(id) {
   $('promptHistory').replaceChildren();
   $('promptHistory').hidden = true;
   window.mossReplace?.reset();
+  if (window.mossTE?.enabled()) expandAbort?.abort();
   currentTitle = data.title;
   if(data.temporary)localStorage.removeItem('moss-conversation');
   else localStorage.setItem('moss-conversation', id);
@@ -633,6 +634,7 @@ if ($('visionSlots')) {
     });
   });
   const handleVisionPaste = async e => {
+    if (window.mossTE?.enabled()) return;
     const items = [...(e.clipboardData?.items || [])];
     const imgFiles = items
       .filter(it => it.kind === 'file' && it.type.startsWith('image/'))
@@ -651,13 +653,96 @@ if ($('visionSlots')) {
   $('expandVisionBar')?.addEventListener('paste', handleVisionPaste);
 }
 
+async function expandOnline({current,mode,draft,instruction,modeLabel,refImages,useVision,signal}) {
+  let webSourcesCount = 0;
+  let visionUsedCount = 0;
+  let visionFallback = false;
+  const webSearch = Boolean($('webSearchToggle') && $('webSearchToggle').checked);
+  setExpandStatus(
+    refImages.length
+      ? `👁 正在识图（${refImages.length} 张）并准备${webSearch ? '联网' : ''}扩写…`
+      : (webSearch ? '🌐 联网检索并准备扩写…' : `${modeLabel}中…`),
+  );
+  const resp = await fetch('/api/expand_stream', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    signal,
+    body: JSON.stringify({
+      conversation_id: current,
+      defer_commit: true,
+      mode,
+      draft,
+      instruction,
+      web_search: webSearch,
+      vision_enabled: useVision,
+      ref_images: refImages,
+      terms: window.mossStudio ? window.mossStudio.snapshot() : {},
+    }),
+  });
+  if (!resp.ok) {
+    const errText = await resp.text();
+    let errMsg = `HTTP ${resp.status}`;
+    try { errMsg = JSON.parse(errText).error || errMsg; } catch {}
+    throw new Error(errMsg);
+  }
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '', webUnavailable = false;
+  let captionRevision = null;
+  let edited = '';
+  const handleSsePart = part => {
+    const line = part.trim();
+    if (!line.startsWith('data:')) return;
+    let payload = null;
+    try { payload = JSON.parse(line.slice(5).trim()); } catch { return; }
+    if (payload.error) throw new Error(payload.error);
+    if (payload.stage === 'fallback') {
+      visionFallback = true;
+      setExpandStatus('⚠️ ' + (payload.message || '识图已降级纯文本扩写'));
+    } else if (payload.stage === 'searching') {
+      const qTxt = payload.queries && payload.queries.length ? `: ${payload.queries.join(' / ')}` : '';
+      setExpandStatus(`🌐 联网检索中${qTxt}…`);
+    } else if (payload.stage === 'thinking') {
+      setExpandStatus(`整理构图要点…`);
+    } else if (payload.stage === 'writing') {
+      setExpandStatus('正在扩写…');
+    } else if (payload.stage === 'checking') {
+      setExpandStatus('校验英文和画内文字…');
+    }
+    if (payload.done) {
+      webUnavailable = Boolean(payload.web_unavailable);
+      if (Array.isArray(payload.web_sources)) webSourcesCount = payload.web_sources.length;
+      if (payload.vision_used) visionUsedCount = payload.vision_count || refImages.length;
+      if (payload.vision_fallback) visionFallback = true;
+      edited = payload.prompt || '';
+      captionRevision = payload.caption_revision;
+    }
+  };
+  while (true) {
+    const {value, done} = await reader.read();
+    if (done) {
+      buf += decoder.decode();
+      if (buf.trim()) handleSsePart(buf);
+      break;
+    }
+    buf += decoder.decode(value, {stream: true});
+    const parts = buf.split('\n\n');
+    buf = parts.pop();
+    for (const part of parts) handleSsePart(part);
+  }
+  const visNote = visionUsedCount > 0 ? `（已识图 ${visionUsedCount} 张）` : (visionFallback ? '（⚠️ 识图已降级纯文本）' : '');
+  const srcNote = webSourcesCount > 0 ? `（参考 ${webSourcesCount} 条联网结果）` : '';
+  const extraNote = visNote + srcNote + (webUnavailable ? ' · 当前接口未启用联网' : '');
+  return {edited,captionRevision,extraNote};
+}
+
 async function runExpand() {
   if (busy) return;
-  const mode = expandMode;
-  let captionRevision = null;
+  if (!window.mossTE) return setExpandStatus('扩写模块未就绪，请刷新页面。',true);
+  const mode = expandMode, offline = mossTE.enabled();
   const draft = $('prompt').value.trim();
   const instruction = $('expandInstruction')?.value.trim() || '';
-  const useVision = Boolean($('visionEnabled') ? $('visionEnabled').checked : visionEnabled);
+  const useVision = !offline && Boolean($('visionEnabled') ? $('visionEnabled').checked : visionEnabled);
   const refImages = useVision
     ? visionSlots.filter(Boolean).map(item => (
       item.assetName
@@ -677,95 +762,27 @@ async function runExpand() {
       return;
     }
   } else if (!draft && !instruction && !refImages.length) {
-    setExpandStatus('请先输入画面描述、补充要求，或开启识图并上传参考图', true);
+    setExpandStatus(offline ? '请先输入画面描述或补充要求。' : '请先输入画面描述、补充要求，或开启识图并上传参考图', true);
     return;
   }
   busy = true;
+  mossTE.lock(true);
   $('localReplace').disabled = true;
   expandAbort = new AbortController();
   if ($('runExpand')) $('runExpand').disabled = true;
   if ($('stopExpand')) $('stopExpand').hidden = false;
-  const modeLabel = mode === 'edit' ? '指令微调' : '自定义方向推演';
+  const modeLabel = document.querySelector('#expandModes .active').textContent;
   setExpandStatus(refImages.length ? `👁 正在识图（${refImages.length} 张）并${modeLabel}…` : `${modeLabel}中…`);
   const current = cid;
   const original = $('prompt').value;
   try {
-    await savePrompt();
-    if (current !== cid) return;
+    const work = await savePrompt();
+    if (current !== cid || expandAbort.signal.aborted) return;
     if (original.trim()) pushPromptHistory(original);
-    let webSourcesCount = 0;
-    let visionUsedCount = 0;
-    let visionFallback = false;
-    const webSearch = Boolean($('webSearchToggle') && $('webSearchToggle').checked);
-    setExpandStatus(
-      refImages.length
-        ? `👁 正在识图（${refImages.length} 张）并准备${webSearch ? '联网' : ''}扩写…`
-        : (webSearch ? '🌐 联网检索并准备扩写…' : `${modeLabel}中…`),
-    );
-    const resp = await fetch('/api/expand_stream', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      signal: expandAbort.signal,
-      body: JSON.stringify({
-        conversation_id: current,
-        defer_commit: true,
-        mode,
-        draft,
-        instruction,
-        web_search: webSearch,
-        vision_enabled: useVision,
-        ref_images: refImages,
-        terms: window.mossStudio ? window.mossStudio.snapshot() : {},
-      }),
-    });
-    if (!resp.ok) {
-      const errText = await resp.text();
-      let errMsg = `HTTP ${resp.status}`;
-      try { errMsg = JSON.parse(errText).error || errMsg; } catch {}
-      throw new Error(errMsg);
-    }
-    const reader = resp.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '', webUnavailable = false;
-    let edited = '';
-    const handleSsePart = part => {
-      const line = part.trim();
-      if (!line.startsWith('data:')) return;
-      let payload = null;
-      try { payload = JSON.parse(line.slice(5).trim()); } catch { return; }
-      if (payload.error) throw new Error(payload.error);
-      if (payload.stage === 'fallback') {
-        visionFallback = true;
-        setExpandStatus('⚠️ ' + (payload.message || '识图已降级纯文本扩写'));
-      } else if (payload.stage === 'searching') {
-        const qTxt = payload.queries && payload.queries.length ? `: ${payload.queries.join(' / ')}` : '';
-        setExpandStatus(`🌐 联网检索中${qTxt}…`);
-      } else if (payload.stage === 'writing') {
-        setExpandStatus('正在扩写…');
-      } else if (payload.stage === 'checking') {
-        setExpandStatus('校验英文和画内文字…');
-      }
-      if (payload.done) {
-        webUnavailable = Boolean(payload.web_unavailable);
-        if (Array.isArray(payload.web_sources)) webSourcesCount = payload.web_sources.length;
-        if (payload.vision_used) visionUsedCount = payload.vision_count || refImages.length;
-        if (payload.vision_fallback) visionFallback = true;
-        edited = payload.prompt || '';
-        captionRevision = payload.caption_revision;
-      }
-    };
-    while (true) {
-      const {value, done} = await reader.read();
-      if (done) {
-        buf += decoder.decode();
-        if (buf.trim()) handleSsePart(buf);
-        break;
-      }
-      buf += decoder.decode(value, {stream: true});
-      const parts = buf.split('\n\n');
-      buf = parts.pop();
-      for (const part of parts) handleSsePart(part);
-    }
+    const args = {current,mode,draft,instruction,modeLabel,refImages,useVision,signal:expandAbort.signal,revision:work.revision};
+    const {edited,captionRevision,extraNote} = offline
+      ? await mossTE.expand(args)
+      : await expandOnline(args);
     if (cid !== current) return;
     if (!edited.trim() || expandAbort.signal.aborted || captionRevision == null)
       throw new Error('扩写未完整返回，已保留原文。');
@@ -777,17 +794,12 @@ async function runExpand() {
     if ($('prompt').value !== original) { await savePrompt(); return; }
     if (original.trim()) window.mossStudio?.captureOriginalOnce(original);
     $('prompt').value = saved.prompt;
-    const visNote = visionUsedCount > 0 ? `（已识图 ${visionUsedCount} 张）` : (visionFallback ? '（⚠️ 识图已降级纯文本）' : '');
-    const srcNote = webSourcesCount > 0 ? `（参考 ${webSourcesCount} 条联网结果）` : '';
-    const extraNote = visNote + srcNote + (webUnavailable ? ' · 当前接口未启用联网' : '');
     if (mode === 'edit') {
       if ($('expandInstruction')?.value.trim() === instruction) $('expandInstruction').value = '';
       const shortInst = instruction.length > 40 ? instruction.slice(0, 40) + '…' : instruction;
       setExpandStatus(`指令微调已完成：${shortInst}${extraNote}`);
-    } else if (mode === 'custom') {
-      setExpandStatus(`定向扩写完成${extraNote}。`);
     } else {
-      setExpandStatus(`提示词已就绪，可继续微调或直接生图${extraNote}。`);
+      setExpandStatus(`定向扩写完成${extraNote}。`);
     }
   } catch (error) {
     if (cid !== current) return;
@@ -795,6 +807,7 @@ async function runExpand() {
     setExpandStatus(stopped ? '已停止，保留当前内容。' : error.message || String(error), !stopped);
   } finally {
     busy = false;
+    mossTE.lock(false);
     $('localReplace').disabled = false;
     expandAbort = null;
     if ($('runExpand')) $('runExpand').disabled = false;
@@ -859,6 +872,8 @@ $('generate').onclick = async () => {
     if (window.mossLayout.enabled()) {
       if (window.mossLayout.pending()) throw new Error('请等待画布任务完成');
       body.layout = window.mossLayout.snapshot();
+    } else if (window.mossTE?.enabled()) {
+      body.expand_engine = 'te';
     }
     const job = await post('/api/generate', body);
     active = job.id;

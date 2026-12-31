@@ -26,7 +26,8 @@ from PIL import PngImagePlugin, ImageStat
 from moss_torch import VERSION, CONDITIONING_VERSION, adapters, stamp, tokenizer_dir, unsupported
 from moss_torch import encoder, sampler, decoder
 
-torch.set_num_threads(min(6,torch.get_num_threads()))
+THREADS = min(6,torch.get_num_threads())
+torch.set_num_threads(THREADS)
 
 
 def progress(stage, **values):
@@ -45,11 +46,17 @@ def cached_tokenizer(path, revision):
     return encoder.tokenizer(path)
 
 
+def text_key(te):
+    folder = tokenizer_dir()
+    vocab = tuple(stamp(folder / name) for name in ('vocab.json','merges.txt','tokenizer_config.json'))
+    return stamp(te), vocab
+
+
 def encode(case, output, cache):
     te = case['models']['te']
     folder = tokenizer_dir()
-    vocab = tuple(stamp(folder / name) for name in ('vocab.json','merges.txt','tokenizer_config.json'))
-    key = stamp(te), vocab
+    key = text_key(te)
+    vocab = key[1]
     reused = cache.get('key') == key
     if not reused:
         if cache:
@@ -60,13 +67,20 @@ def encode(case, output, cache):
     progress('encoding')
     negative = case.get('negative','')
     prompts = [case['prompt']]
-    if case['cfg'] != 1 and cache.get('neg_prompt') != negative:
+    # Comfy consumes both branches even at CFG 1. Keep these files separate.
+    bridge = case.get('te_bridge', False)
+    if (bridge or case['cfg'] != 1) and cache.get('neg_prompt') != negative:
         prompts.append(negative)
     result = encoder.encode(cache['model'],cache['tok'],prompts)
     if len(result) > 1:
         cache.update(neg_prompt=negative, neg=result[1])
     values = {'version':CONDITIONING_VERSION, 'positive':result[0]}
-    if case['cfg'] != 1:
+    if bridge:
+        def wrap(state):
+            mask = torch.ones(state.shape[:2], dtype=torch.long, device='cpu')
+            return [[state.float(), {'pooled_output': None, 'attention_mask': mask}]]
+        values = {'positive': wrap(result[0]), 'negative': wrap(cache['neg'])}
+    elif case['cfg'] != 1:
         values['negative'] = cache['neg']
     torch.save(values,output)
     progress('te_batch' if case.get('album') else 'te_encoded', te_pid=os.getpid(),
@@ -195,13 +209,23 @@ def render(case, cond, output, cache, resident):
 def handle(action, task, cache, resident):
     start = time.monotonic()
     case = json.loads(Path(task['case']).read_text(encoding='utf-8'))
-    reason = unsupported(case)
+    # A bridge task only encodes text. Its LoRA stack stays with the Comfy renderer.
+    bridge = case.get('te_bridge') and (action in ('serve','encode') or task.get('action') == 'encode')
+    reason = unsupported(dict(case, loras=[]) if bridge else case)
     if reason:
         raise ValueError(f'Unsupported torch case: {reason}')
     torch.cuda.reset_peak_memory_stats()
     if action == 'serve-render' and task.get('action') == 'encode':
         try:
-            encode_once(case,task['output'],cache)
+            if 'tok' in cache:
+                # Hand off the initialized interpreter, never the expansion weights.
+                encode(case, task['output'], cache)
+                if not case.get('album'):
+                    cache.clear()
+                    torch.cuda.set_per_process_memory_fraction(1.)
+                    torch.set_num_threads(THREADS)
+            else:
+                encode_once(case,task['output'],cache)
         finally:
             gc.collect()
             torch.cuda.empty_cache()
@@ -227,7 +251,21 @@ def main():
     if args.action.startswith('serve'):
         for line in sys.stdin:
             try:
-                handle(args.action,json.loads(line),cache,True)
+                task = json.loads(line)
+                if args.action == 'serve-render' and task.get('action') == 'expand':
+                    from te_lab import infer
+                    key = text_key(task['te'])
+                    if cache.get('key') != key:
+                        clear(cache)
+                    torch.cuda.reset_peak_memory_stats()
+                    result = infer(task['te'], task['payload'], cache, key)
+                    # No request-scoped KV cache, tokens or output projection between calls.
+                    gc.collect()
+                    torch.cuda.empty_cache()
+                    progress('expanded', result=result, held_mib=round(torch.cuda.memory_allocated()/1048576))
+                    del result, task
+                else:
+                    handle(args.action,task,cache,True)
             except Exception as exc:
                 clear(cache)
                 progress('request_error',error=str(exc))

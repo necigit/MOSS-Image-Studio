@@ -55,6 +55,7 @@
   }
   function updatePeople() {
     const people=cast(), selected=new Set(characters().map(i=>i.key)), total=selected.size;
+    window.mossTE?.syncPeople(people);
     const count=element('personCount');
     count.textContent='人物 '+total+' / 20'+(total>=20?' · 请先移除再添加':'');
     count.hidden=!['character','lora'].includes(kind);

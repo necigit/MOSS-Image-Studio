@@ -1,4 +1,5 @@
 """Theme albums. One durable batch at a time per album; one active worker per service."""
+from contextlib import nullcontext
 import json
 import hashlib
 import math
@@ -100,6 +101,7 @@ class Albums:
         self.active_owner = lambda: None
         self.protect = lambda ids: None
         self.running = None
+        self.offline_session = nullcontext
         self.action = None
         app.add_url_rule('/api/albums', 'album_index', self.index, methods=['GET','POST'])
         app.add_url_rule('/api/albums/<aid>', 'album_detail', self.detail, methods=['GET','POST'])
@@ -387,7 +389,7 @@ class Albums:
         if b:
             rows=b['rows']
             result['batch']={k:b[k] for k in ('status','message','count','usage','note')}
-            result['batch'].update(done=sum(i['status']=='complete' for i in rows),
+            result['batch'].update(engine=b.get('frozen',{}).get('engine','api'), done=sum(i['status']=='complete' for i in rows),
                                    failed=sum(i['status']=='failed' for i in rows))
             if full:
                 result['batch']['rows']=[{k:v for k,v in i.items() if k!='prompt'} for i in rows]
@@ -466,7 +468,9 @@ class Albums:
                     for i in b['rows']:
                         if i['status']=='failed':
                             i.update(status='pending',error='')
-                b['preview']=False
+                # A paused preview still needs explicit approval before rendering.
+                if b['status']=='ready' or op=='retry':
+                    b['preview']=False
                 self.launch(obj)
                 return jsonify(self.view(obj))
             elif op in ('save','plan','start'):
@@ -478,7 +482,10 @@ class Albums:
                     count=body.get('count')
                     if type(count) is not int or not 1<=count<=20:
                         raise ValueError('每次可生成 1–20 张')
-                    frozen=self.prepare(obj, MARKER)
+                    engine=body.get('engine','api')
+                    if engine not in ('te','api'):
+                        raise ValueError('请选择有效的扩写方式')
+                    frozen=self.prepare(dict(obj,engine=engine), MARKER)
                     obj['batch']=dict(count=count,note=text(body.get('note','')), preview=op=='plan',
                                       usage={},rows=[],frozen=frozen)
                     self.launch(obj)
@@ -515,10 +522,14 @@ class Albums:
         theme=obj['theme']
         ratios=RATIOS if theme['ratio']=='auto' else [theme['ratio']]
         dynamic={'batch_request':b['note'], 'task':EXPAND if group else PLAN}
+        offline = frozen.get('engine') == 'te'
         if group:
             dynamic['shots']=[{k:i[k] for k in ('id','idea','ratio')} for i in group]
         else:
             dynamic.update(count=b['count'],ratios=ratios,recent=obj['history'][-20:])
+            if offline:
+                dynamic.update(count=min(5, b['count']-len(b['rows'])),
+                               recent=dynamic['recent']+[i['idea'] for i in b['rows']])
         try:
             data=self.complete(frozen,dynamic,b['usage'])
         finally:
@@ -528,7 +539,9 @@ class Albums:
                 latest['batch']['usage']=b['usage']
                 self.save(latest)
         shots=data.get('shots')
-        if not isinstance(shots,list) or len(shots)!=(len(group) if group else b['count']) or not all(isinstance(i,dict) for i in shots):
+        expected=len(group) if group else dynamic['count']
+        if (not isinstance(shots,list) or not all(isinstance(i,dict) for i in shots)
+                or not (1<=len(shots)<=expected if offline and not group else len(shots)==expected)):
             raise ValueError('返回数量或格式不符，已暂停，可继续重试')
         if group:
             prompts={}
@@ -544,8 +557,9 @@ class Albums:
                 row['prompt']=prompts[row['id']]
         else:
             seen={''.join(x.split()).casefold() for x in obj['history'][-20:]}
-            rows=[]
-            for j,item in enumerate(shots,1):
+            rows=list(b['rows'])
+            seen.update(''.join(r['idea'].split()).casefold() for r in rows)
+            for j,item in enumerate(shots,len(rows)+1):
                 idea=text(item.get('idea'),320,True)
                 norm=''.join(idea.split()).casefold()
                 if norm in seen or item.get('ratio') not in ratios:
@@ -556,69 +570,77 @@ class Albums:
 
     def worker(self,aid):
         try:
-            while True:
-                with self.lock:
-                    obj=self.load(aid)
-                    b=obj['batch']
-                    todo=[i for i in b['rows'] if i['status']=='pending']
-                    if self.action:
-                        b.update(status=self.action,message='已暂停' if self.action=='paused' else '已取消剩余任务')
-                        self.save(obj)
-                        break
-                    if not b['rows']:
-                        group=[]
-                        b.update(status='planning',message='正在规划构图')
-                    elif b['preview']:
-                        b.update(status='ready',message='计划已生成，等待确认')
-                        self.save(obj)
-                        break
-                    elif not todo:
-                        b.update(status='finished',message='本批已结束')
-                        self.save(obj)
-                        break
-                    elif any('prompt' not in row for row in todo):
-                        group=[i for i in todo if 'prompt' not in i][:5]
-                        b.update(status='expanding',message=f"正在扩写第 {group[0]['id']}–{group[-1]['id']} 张")
-                    else:
-                        group=None
-                        b.update(status='waiting',message='等待 GPU')
-                    self.save(obj)
-                if group is not None:
-                    self.request_shots(obj,group)
-                    with self.lock:
-                        latest=self.load(aid)
-                        latest['batch']=b
-                        self.save(latest)
-                else:
-                    def checkpoint(row,job,phase):
-                        with self.lock:
-                            if phase in ('encoding','rendering') and self.action:
-                                return False
-                            latest=self.load(aid)
-                            if phase in ('encoding','rendering'):
-                                row.update(job=job['id'],status=phase)
-                                stage='TE 编码' if phase=='encoding' else 'DiT 渲染'
-                                b.update(status=phase,message=f"{stage} · 第 {row['id']} / {b['count']} 张")
-                            elif phase=='encoded':
-                                row.update(status='pending',encoded=True)
-                            elif phase=='complete':
-                                self.record(latest,row)
-                            else:
-                                row.update(status='failed',error=str(job.get('error') or '生成失败')[:320])
-                            latest['batch']=b
-                            self.save(latest)
-                            return True
-                    sizes=[SIZES[obj['theme']['pixels']][RATIOS.index(i['ratio'])] for i in todo]
-                    if not self.render(b['frozen'],todo,sizes,checkpoint,aid):
-                        time.sleep(.5)
-
+            with self.lock:
+                offline=self.load(aid)['batch']['frozen'].get('engine')=='te'
+            with self.offline_session() if offline else nullcontext():
+                self.run_batch(aid,offline)
         except Exception as e:
             with self.lock:
                 obj=self.load(aid)
-                message=str(e)[:300] if isinstance(e,ValueError) else '扩写请求中断，请检查接口或网络后继续'
+                message=str(e)[:300] if isinstance(e,ValueError) else (
+                    '离线 TE 中断，未调用 API，请检查显存后继续' if obj['batch']['frozen'].get('engine')=='te'
+                    else '扩写请求中断，请检查接口或网络后继续')
                 obj['batch'].update(status=self.action or 'paused',message='已取消剩余任务' if self.action=='cancelled' else message)
                 self.save(obj)
         finally:
             with self.lock:
                 self.running=None
                 self.action=None
+
+    def run_batch(self,aid,offline):
+        while True:
+            with self.lock:
+                obj=self.load(aid)
+                b=obj['batch']
+                todo=[i for i in b['rows'] if i['status']=='pending']
+                if self.action:
+                    b.update(status=self.action,message='已暂停' if self.action=='paused' else '已取消剩余任务')
+                    self.save(obj)
+                    break
+                if len(b['rows'])<b['count']:
+                    group=[]
+                    b.update(status='planning',message=(f"离线构图 · {len(b['rows'])} / {b['count']}" if offline else '正在规划构图'))
+                elif b['preview']:
+                    b.update(status='ready',message='计划已生成，等待确认')
+                    self.save(obj)
+                    break
+                elif not todo:
+                    b.update(status='finished',message='本批已结束')
+                    self.save(obj)
+                    break
+                elif any('prompt' not in row for row in todo):
+                    group=[i for i in todo if 'prompt' not in i][:(1 if offline else 5)]
+                    b.update(status='expanding',message=(f"离线扩写 · 第 {group[0]['id']} / {b['count']} 张" if offline
+                            else f"正在扩写第 {group[0]['id']}–{group[-1]['id']} 张"))
+                else:
+                    group=None
+                    b.update(status='waiting',message='等待 GPU')
+                self.save(obj)
+            if group is not None:
+                self.request_shots(obj,group)
+                with self.lock:
+                    latest=self.load(aid)
+                    latest['batch']=b
+                    self.save(latest)
+            else:
+                def checkpoint(row,job,phase):
+                    with self.lock:
+                        if phase in ('encoding','rendering') and self.action:
+                            return False
+                        latest=self.load(aid)
+                        if phase in ('encoding','rendering'):
+                            row.update(job=job['id'],status=phase)
+                            stage='TE 编码' if phase=='encoding' else 'DiT 渲染'
+                            b.update(status=phase,message=f"{stage} · 第 {row['id']} / {b['count']} 张")
+                        elif phase=='encoded':
+                            row.update(status='pending',encoded=True)
+                        elif phase=='complete':
+                            self.record(latest,row)
+                        else:
+                            row.update(status='failed',error=str(job.get('error') or '生成失败')[:320])
+                        latest['batch']=b
+                        self.save(latest)
+                        return True
+                sizes=[SIZES[obj['theme']['pixels']][RATIOS.index(i['ratio'])] for i in todo]
+                if not self.render(b['frozen'],todo,sizes,checkpoint,aid):
+                    time.sleep(.5)

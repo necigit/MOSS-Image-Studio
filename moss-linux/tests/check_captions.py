@@ -37,8 +37,13 @@ class Contract(unittest.TestCase):
         self.assertEqual(c.required_text('车身写着“夜风”。','把车换成蓝色，保留文字。'),['夜风'])
         self.assertEqual(c.required_text('车身写着“夜风”。','文字改成“清风”。'),['清风'])
 
+    def test_first_sentence_and_labels(self):
+        for value in ('A quiet street. The sign says 冰红茶.', 'A bottle labeled “冰红茶”.',
+                      'A bottle labelled “冰红茶”.'):
+            self.assertEqual(c.normalize(value, '冰红茶'), value)
+
     def test_reject(self):
-        for v in ['A woman with 红发.', '## Lighting\nA red sky.', 'A quiet day. “中文废话”','A sign reads "中文废话".','日本語','A cup. <reason>data</reason>','A view.\n- Something','<think>scratch</think>','Sorry, I cannot help.']:
+        for v in ['A woman with 红发.', '## Lighting\nA red sky.', 'A 1.5 米 sign.','A sign reads "中文废话".','日本語','A cup. <reason>data</reason>','A view.\n- Something','<think>scratch</think>','Sorry, I cannot help.']:
             with self.subTest(v=v),self.assertRaises(ValueError): c.normalize(v,'海边')
         for v in ['A blue sign.', 'A sign reads “A B”.']:
             with self.assertRaises(ValueError):c.normalize(v,'title',required=['A  B'])

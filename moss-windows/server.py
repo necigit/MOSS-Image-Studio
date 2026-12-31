@@ -1,4 +1,5 @@
 import base64
+from contextlib import contextmanager
 import hashlib
 import shutil
 import io
@@ -480,6 +481,7 @@ def health():
     models = resolve(settings_snapshot)
     missing = missing_models(models, settings_snapshot.get('accel', False))
     return jsonify(ok=not missing, missing=missing, models=models, active=ACTIVE,
+                   te_lab_active=te_lab_busy(), te_hold=te_lab_busy.status(),
                    engine_policy=moss_torch.mode(), engine_version=moss_torch.VERSION,
                    int8_preference=os.getenv('MOSS_INT8'),
                    shared_encode=os.getenv('MOSS_REUSE') == '1',
@@ -524,7 +526,7 @@ def _hk_post(path, timeout=30):
 def _sysres():
     """显存/内存：优先 housekeeper 宿主统一口径（各管线同一数字）；
     不在时退回 /proc/meminfo + CUDA 整卡显存口径。"""
-    out = {"busy": bool(ACTIVE)}
+    out = {"busy": bool(ACTIVE) or te_lab_busy()}
     hk = _hk_get("/status")
     if hk:
         out.update(ram_total_gb=round(hk.get("ram_total_gb", 0), 1),
@@ -599,8 +601,9 @@ def api_sysres():
 def api_free_memory():
     """本地释放（供 housekeeper / 兄弟管线驱离调用，不反向调 housekeeper 避免递归）。"""
     with LOCK:
-        if ACTIVE:
+        if ACTIVE or te_lab_busy():
             return jsonify(error='任务运行中，暂不释放'), 409
+        te_lab_busy.stop()
         TE.stop()
         RENDER.stop()
     return jsonify(ok=True, te=TE.status(), render=RENDER.status())
@@ -610,7 +613,10 @@ def api_free_memory():
 def api_free_all():
     """前端「清空」总入口：先停本容器常驻 TE/DiT 子进程，再通知 housekeeper 统一驱离各管线 + 丢缓存。"""
     with LOCK:
+        if te_lab_busy():
+            return jsonify(error='请等待离线扩写完成'), 409
         if not ACTIVE:
+            te_lab_busy.stop()
             TE.stop()
             RENDER.stop()
     hk = _hk_post("/free") if _HK else {"ok": True, "detail": "standalone local memory release"}
@@ -1876,8 +1882,9 @@ def expand_stream():
 @app.post('/api/te/release')
 def release_te():
     with LOCK:
-        if ACTIVE:
-            return jsonify(error='请等待当前生图结束后释放 TE'), 409
+        if ACTIVE or te_lab_busy():
+            return jsonify(error='请等待生图或扩写结束后释放 TE'), 409
+        te_lab_busy.stop()
         TE.stop()
     return jsonify(ok=True, **TE.status())
 
@@ -1985,8 +1992,9 @@ def parameters(body, work=None):
     if not compiled_draft and terms['enabled'] and any(it['kind'] != 'lora' for it in terms['items']):
         case['base_prompt'] = prompt
         case['prompt'] = local_caption(prompt, terms) if final_caption else knowledge.compose(prompt, terms)
-    # 通用附加微调（各管线统一口径）：渲染 prompt 末尾追加，留空=不追加。
-    # 放词条合成之后，保证无论直出/词条/区域画布最终 prompt 都带上了
+    offline = not compiled_draft and body.get('expand_engine') == 'te'
+    if offline:
+        case['offline_te'] = True
     break_prompt = str(settings_snapshot.get('break_prompt', '') or '').strip()
     if break_prompt:
         case['prompt'] = f"{case['prompt']}, {break_prompt}" if case['prompt'] else break_prompt
@@ -2017,9 +2025,10 @@ def share_encoder(case, backend):
             and bool(case.get('dit_resident')))
 
 
-def run_worker(job, action, case_path, cond, output):
+def run_worker(job, action, case_path, cond, output, warm=None):
     global PROCESS
-    backend = job.get('backend', 'comfy')
+    bridge = action == 'encode' and job.get('te_bridge')
+    backend = 'torch' if bridge else job.get('backend', 'comfy')
     command = worker_command(ROOT, backend, action) + [str(case_path), str(cond)]
     if output:
         command.extend(['--output', str(output)])
@@ -2028,8 +2037,8 @@ def run_worker(job, action, case_path, cond, output):
             raise ValueError('任务已取消')
         task_case = read(case_path)
         batch = bool(task_case.get('album'))
-        shared = action == 'encode' and share_encoder(task_case, backend)
-        resident = shared or batch or (action == 'encode' and task_case.get('te_cpu_resident', False))
+        shared = not bridge and not warm and action == 'encode' and share_encoder(task_case, backend)
+        resident = bool(warm) or shared or batch or (action == 'encode' and task_case.get('te_cpu_resident', False))
         # A cache hit skips this encode path and keeps the warm renderer.
         if action == 'encode' and not resident and task_case.get('te_gpu_encode', True) and not os.getenv('MOSS_CPU'):
             RENDER.stop()
@@ -2037,7 +2046,10 @@ def run_worker(job, action, case_path, cond, output):
             resident = True
         if action == 'render' and (not resident or RENDER.backend != backend):
             RENDER.stop()
-        if resident:
+        if warm:
+            PROCESS = warm.process
+            warm.encode_once(case_path, cond)
+        elif resident:
             manager = TE if action == 'encode' and not shared else RENDER
             if action == 'encode' and batch:
                 PROCESS = manager.start(backend=backend, batch_gpu=task_case.get('te_gpu_encode', True) and not os.getenv('MOSS_CPU'))
@@ -2062,12 +2074,17 @@ def run_worker(job, action, case_path, cond, output):
             except json.JSONDecodeError:
                 continue
             if isinstance(event, dict) and 'stage' in event:
+                if bridge:
+                    event.pop('backend', None)  # Keep the renderer's identity.
                 job.update(event)
                 save_job(job)
                 if resident and event['stage'] in ('request_complete', 'request_error'):
                     if event['stage'] == 'request_error':
                         raise RuntimeError(event['error'])
                     break
+        else:
+            if warm:
+                raise RuntimeError('TE 编码进程提前退出')
     code = process.poll() if resident else process.wait()
     with LOCK:
         PROCESS = None
@@ -2097,9 +2114,18 @@ def conditioning_paths(job, case):
     job['backend'] = case['engine'] = backend
     if reason:
         job['fallback_reason'] = reason
+    # Offline TE with unsupported LoRAs only. Route by case, never by
+    # elapsed time, so the conditioning for a fixed seed survives idle eviction.
+    if (case.get('offline_te') and case.get('loras')
+            and moss_torch.mode() == 'auto' and backend == 'comfy'
+            and moss_torch.select(dict(case, loras=[]))[0] == 'torch'):
+        case['te_bridge'] = job['te_bridge'] = True
     write(job_path, case)
     te = Path(case['models']['te'])
-    if backend == 'torch':
+    if case.get('te_bridge'):
+        identity = ['offline-native-to-comfy-v1', *moss_torch.encoder_identity(),
+                    moss_torch.stamp(te), case['prompt'], case['negative']]
+    elif backend == 'torch':
         # Conditional-only caches must never be treated as CFG caches or Comfy records.
         identity = [*moss_torch.encoder_identity(), moss_torch.stamp(te), case['prompt'],
                     case['negative'] if case['cfg'] != 1 else None]
@@ -2118,10 +2144,10 @@ def conditioning_paths(job, case):
     return job_path, cond
 
 
-def encode_condition(job, job_path, cond):
+def encode_condition(job, job_path, cond, warm=None):
     temporary = cond.with_suffix('.tmp')
     try:
-        run_worker(job, 'encode', job_path, temporary, None)
+        run_worker(job, 'encode', job_path, temporary, None, warm)
         temporary.replace(cond)
     finally:
         temporary.unlink(missing_ok=True)
@@ -2138,12 +2164,61 @@ def render_condition(job, case, job_path, cond):
     write(output.with_suffix('.json'), {'job': job['id'], 'conversation_id': job.get('conversation_id'), 'parent': job.get('parent'), 'case': case, 'conditioning': cond.stem})
 
 
+def encode_single(job, case):
+    global PROCESS
+    try:
+        job_path, cond = conditioning_paths(job, case)
+    except Exception:
+        te_lab_busy.stop()
+        raise
+    warm = te_lab_busy.take()
+    if warm:
+        try:
+            if not job['cache_hit'] and (job['backend'] == 'torch' or job.get('te_bridge')):
+                timer = threading.Timer(60, warm.process.kill)
+                timer.daemon = True
+                timer.start()
+                try:
+                    encode_condition(job, job_path, cond, warm)
+                finally:
+                    timer.cancel()
+                    timer.join()
+                if share_encoder(case, job['backend']):
+                    with LOCK:
+                        RENDER.adopt(warm)
+                return job_path, cond
+        except (OSError, RuntimeError, ValueError):
+            if CANCEL.is_set():
+                raise
+            job.update(te_retry=True, te_reused=False)
+            job.pop('error', None)
+        finally:
+            # A cache hit or a CPU/unsupported case must also make room for DiT.
+            with LOCK:
+                warm.stop()
+                PROCESS = None
+    if not job['cache_hit']:
+        try:
+            encode_condition(job, job_path, cond)
+        except (OSError, RuntimeError, ValueError):
+            if not job.get('te_bridge') or CANCEL.is_set():
+                raise
+            # A failed native encode may only retry with Comfy's own cache key.
+            job.pop('te_bridge')
+            job.pop('error', None)
+            case.pop('te_bridge')
+            case.pop('offline_te')
+            job['te_fallback'] = True
+            job_path, cond = conditioning_paths(job, case)
+            if not job['cache_hit']:
+                encode_condition(job, job_path, cond)
+    return job_path, cond
+
+
 def execute(job, case):
     global ACTIVE, PROCESS
     try:
-        job_path,cond = conditioning_paths(job,case)
-        if not cond.exists():
-            encode_condition(job,job_path,cond)
+        job_path,cond = encode_single(job, case)
         render_condition(job,case,job_path,cond)
     except Exception as error:
         job.update(status='cancelled' if CANCEL.is_set() else 'failed', error=str(error), finished=time.time())
@@ -2171,6 +2246,8 @@ def generate():
     body = request.get_json()
     with LOCK:
         work = conversation(body['conversation_id'])[1] if body.get('conversation_id') else None
+        if te_lab_busy():
+            return jsonify(error='离线 TE 正在使用显卡'), 409
         case = parameters(body, work)
         if not GPU.acquire(blocking=False):
             return jsonify(error='已有生图任务运行中', active=ACTIVE), 409
@@ -2238,10 +2315,12 @@ def character_numbers(refs):
 
 
 def prepare_album(obj, marker):
-    settings = dict(obj['settings'], prompt=marker, seed=-1)
+    offline = obj.get('engine')=='te'
+    settings = dict(obj['settings'], prompt=marker, seed=-1, expand_engine='te' if offline else 'api')
     with LOCK:
         cfg = config()
-        api_credentials(cfg)
+        if not offline:
+            api_credentials(cfg)
         topic_albums.check_slots(settings)
         terms = knowledge.validate(settings.get('terms', {}))
         settings['terms'] = terms
@@ -2279,12 +2358,16 @@ def prepare_album(obj, marker):
                'references':obj['reference']}
     context = {key:topic_albums.resolve_people(value, actors) for key,value in context.items()}
     context.update(knowledge=style, characters=cast)
+    if case['prompt'].count(marker)!=1:
+        raise ValueError('主题参数无法固定，请检查附加词条')
+    if offline:
+        return dict(engine='te', adjustment=str(cfg.get('break_prompt') or '').strip(),
+                    case=case, copy_source=scrub(context),
+                    cast={str(k):v for k,v in actors.items()})
     system = '\n'.join((topic_albums.SYSTEM, _VISUAL_BRIEF, _POSE_AND_DENSITY, _NEW_CAPTION_BUDGET, cfg.get('custom_thinking_prompt') or DEFAULT_CUSTOM_THINKING,
                         cfg.get('break_prompt') or '',
                         _CAST_RULE if cast else '',
                         json.dumps(scrub(context), ensure_ascii=False, sort_keys=True)))
-    if case['prompt'].count(marker)!=1:
-        raise ValueError('主题参数无法固定，请检查附加词条')
     return dict(case=case, system=system, copy_source=scrub(context), cast={str(k):v for k,v in actors.items()}, model=cfg.get('model'), endpoint=album_endpoint(cfg))
 
 
@@ -2293,6 +2376,12 @@ def album_endpoint(cfg):
 
 
 def album_completion(frozen, dynamic, usage):
+    if frozen.get('engine')=='te':
+        actors = {int(k):v for k,v in frozen['cast'].items()}
+        _, scrub = upstream_prompt_scope(frozen['case']['terms'])
+        note = scrub(topic_albums.resolve_people(dynamic['batch_request'],actors))
+        return album_reply(frozen,dict(dynamic,batch_request=note),usage,
+                           lambda payload:album_local_call(frozen['case']['models']['te'],payload))
     cfg=config()
     if album_endpoint(cfg)!=frozen['endpoint'] or cfg.get('model')!=frozen['model']:
         raise ValueError('扩写接口或模型已变更，请恢复原配置再继续')
@@ -2325,15 +2414,71 @@ def album_completion(frozen, dynamic, usage):
         raise ValueError('扩写接口连接失败，请检查网络后继续') from None
 
 
+@contextmanager
+def album_offline_session():
+    # Reserve one GPU turn for the local batch, including planning and captions.
+    while not GPU.acquire(timeout=.4):
+        if ALBUMS.action:
+            raise ValueError('已暂停')
+    try:
+        with LOCK:
+            te_lab_busy.album_active = True
+            te_lab_busy.take()  # Disarm idle expiry. The session owns this renderer.
+        yield
+    finally:
+        with LOCK:
+            try:
+                worker = te_lab_busy.resident
+                parked = False
+                try:
+                    if (worker.status()['running'] and not ALBUMS.action
+                            and ALBUMS.load(ALBUMS.running)['batch']['status']=='ready'):
+                        te_lab_busy.park(worker)
+                        parked = True
+                finally:
+                    if not parked:
+                        worker.stop()
+            finally:
+                te_lab_busy.album_active = False
+                GPU.release()
+
+
+def album_local_call(path, payload):
+    worker = te_lab_busy.resident
+    if not te_lab_busy.album_active:
+        raise ValueError('离线队列未取得显卡')
+    if not worker.status()['running']:
+        with LOCK:
+            RENDER.stop()
+            if TE.status()['device']=='cuda':
+                TE.stop()
+    child = worker.start(backend='torch')
+    timer = threading.Timer(150, child.kill)
+    timer.daemon = True
+    timer.start()
+    try:
+        event = exchange(child, payload, path)
+        if event.get('stage') != 'expanded':
+            raise ValueError('离线 TE 中断或超时，已暂停，未调用 API')
+        return event['result']
+    finally:
+        timer.cancel()
+        timer.join()
+
+
+
 def album_render(frozen, rows, sizes, checkpoint, aid):
     """Hold one GPU lease across both passes. Conditioning lives on disk, not in a GPU list."""
     global ACTIVE, PROCESS
-    if not GPU.acquire(blocking=False):
+    offline = frozen.get('engine')=='te'
+    if not offline and not GPU.acquire(blocking=False):
         return False
+    local = te_lab_busy.resident if offline else None
     base = frozen['case']
     prepared = []
     started_te = False
     try:
+        te_lab_busy.stop()
         CANCEL.clear()
         for row, size in zip(rows, sizes):
             job = {'id':uuid.uuid4().hex, 'status':'running','stage':'queued','created':time.time(),
@@ -2355,7 +2500,27 @@ def album_render(frozen, rows, sizes, checkpoint, aid):
                             RENDER.stop()
                         TE.stop()
                         started_te=True
-                    encode_condition(job,path,cond)
+                    warm = local if local and local.status()['running'] else None
+                    if warm and job['backend']!='torch' and not job.get('te_bridge'):
+                        warm.stop()
+                        warm=None
+                    if warm:
+                        timer = threading.Timer(60, warm.process.kill)
+                        timer.daemon = True
+                        timer.start()
+                        try:
+                            encode_condition(job,path,cond,warm)
+                        except (OSError,RuntimeError,ValueError):
+                            warm.stop()
+                            PROCESS=None
+                            job.update(te_retry=True,te_reused=False)
+                            job.pop('error',None)
+                            encode_condition(job,path,cond)
+                        finally:
+                            timer.cancel()
+                            timer.join()
+                    else:
+                        encode_condition(job,path,cond)
                 job.update(stage='encoded', encoded_at=time.time())
                 prepared.append((row,job,case,path,cond))
             except Exception as error:
@@ -2364,6 +2529,8 @@ def album_render(frozen, rows, sizes, checkpoint, aid):
                 job.update(status='failed',error=str(error),finished=time.time())
             save_job(job)
             checkpoint(row,job,'encoded' if job['status']=='running' else 'failed')
+        if local:
+            local.stop()
         if started_te:
             TE.stop()
             started_te=False
@@ -2398,10 +2565,12 @@ def album_render(frozen, rows, sizes, checkpoint, aid):
                 ACTIVE=None
                 PROCESS=None
             trim_prefill()
-            GPU.release()
+            if not offline:
+                GPU.release()
 
 
 ALBUMS = topic_albums.Albums(app, DATA/'albums', prepare_album, album_completion, album_render, _jid_file)
+ALBUMS.offline_session = album_offline_session
 ALBUMS.bind_gallery(OUTPUT, LOCK, lambda: ACTIVE is not None, write)
 ALBUMS.protect = lambda ids: _protect_images(ids)
 ALBUMS.active_owner = lambda: _inflight()[0].get("conversation_id")
@@ -2613,6 +2782,13 @@ def image(folder, name):
     if folder not in ('renders', 'keeps'):
         raise ValueError('无效的图片目录')
     return send_file(asset(name, folder), mimetype='image/png')
+
+
+from te_lab import register as register_te_lab, album_reply, exchange
+te_lab_busy = register_te_lab(
+    app, lock=LOCK, gpu=GPU, blocked=lambda: ACTIVE is not None or ALBUMS.running is not None,
+    te_path=lambda: resolve()['te']['path'], renderer=RENDER, encoder=TE,
+    adjustment=lambda: str(config().get('break_prompt') or '').strip())
 
 
 if __name__ == '__main__':
